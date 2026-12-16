@@ -26,14 +26,14 @@ const FALLBACK_COURSES: Course[] = [
 
 function DigitBoxes({ count }: { count: number }) {
   return (
-    <div style={{ display: 'inline-flex', gap: '2px' }}>
+    <div style={{ display: 'inline-flex', gap: '2.5px' }}>
       {Array.from({ length: count }).map((_, idx) => (
         <span
           key={idx}
           style={{
             display: 'inline-block',
-            width: '13.5px',
-            height: '19px',
+            width: '15px',
+            height: '20px',
             border: '1px solid #334155',
             borderRadius: '2px',
             background: '#fff',
@@ -61,9 +61,9 @@ function SingleA5Form({
       style={{
         width: '148mm',
         height: '210mm',
-        padding: '7.5mm 8mm',
+        padding: '7.5mm 8.5mm',
         boxSizing: 'border-box',
-        fontFamily: "'Plus Jakarta Sans', 'Noto Sans Sinhala', Arial, sans-serif",
+        fontFamily: "'Noto Sans Sinhala', 'Nirmala UI', 'Iskoola Pota', 'Plus Jakarta Sans', Arial, sans-serif",
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
@@ -91,21 +91,21 @@ function SingleA5Form({
               src="/assets/images/itdlh-logo.webp"
               alt="ITDLH Godakawela Logo"
               style={{
-                width: '44px',
-                height: '44px',
+                width: '45px',
+                height: '45px',
                 objectFit: 'contain',
                 flexShrink: 0,
               }}
             />
             <div>
-              <div style={{ fontSize: '11.5px', fontWeight: 800, letterSpacing: '0.02em', color: '#0f172a', lineHeight: 1.2 }}>
-                ITDLH GODAKAWELA — තොරතුරු තාක්ෂණ හා දුරස්ථ අධ්‍යාපන කේන්ද්‍රය
+              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0f172a', lineHeight: 1.25 }}>
+                තොරතුරු තාක්ෂණ හා දුරස්ථ අධ්‍යාපන කේන්ද්‍රය — ගොඩකවෙල
               </div>
               <div style={{ fontSize: '8.5px', color: '#334155', marginTop: '1.5px' }}>
-                R/ Rahula National School, Godakawela &nbsp;|&nbsp; Tel: 045 224 0164 &nbsp;|&nbsp; itdlhgodakawela.edu.lk
+                ර/ රාහුල ජාතික පාසල, ගොඩකවෙල &nbsp;|&nbsp; දු.ක: 045 224 0164 &nbsp;|&nbsp; itdlhgodakawela.edu.lk
               </div>
-              <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#0f172a', marginTop: '2.5px' }}>
-                සිසු ලියාපදිංචි අයදුම්පත්‍රය / STUDENT APPLICATION FORM — {batchYear} (Batch {batchNumber})
+              <div style={{ fontSize: '10.8px', fontWeight: 800, color: '#0f172a', marginTop: '2.5px' }}>
+                සිසු ලියාපදිංචි අයදුම්පත්‍රය — {batchYear} ({batchNumber} වන කණ්ඩායම)
               </div>
             </div>
           </div>
@@ -116,32 +116,33 @@ function SingleA5Form({
               border: '1px solid #475569',
               borderRadius: '4px',
               padding: '3.5px 7px',
-              minWidth: '92px',
-              fontSize: '7.8px',
+              minWidth: '96px',
+              fontSize: '7.6px',
               background: '#f8fafc',
               flexShrink: 0,
             }}
           >
-            <div style={{ fontWeight: 700, textTransform: 'uppercase', borderBottom: '1px solid #cbd5e1', marginBottom: '3px', paddingBottom: '1.5px' }}>
-              Office Use Only
+            <div style={{ fontWeight: 700, borderBottom: '1px solid #cbd5e1', marginBottom: '3px', paddingBottom: '1.5px' }}>
+              කාර්යාලයීය ප්‍රයෝජනය සඳහා
             </div>
-            <div style={{ marginBottom: '3px' }}>Reg No: ....................</div>
-            <div>Receipt: ...................</div>
+            <div style={{ marginBottom: '3px' }}>ලියා. අංකය: ...................</div>
+            <div>රිසිට් අංකය: ...................</div>
           </div>
         </div>
 
-        {/* Instruction strip */}
+        {/* Sinhala Instruction strip */}
         <div
           style={{
-            fontSize: '8.3px',
+            fontSize: '8.8px',
             background: '#f1f5f9',
             border: '1px solid #cbd5e1',
             borderRadius: '4px',
-            padding: '3.5px 7px',
+            padding: '3.5px 8px',
             marginBottom: '2px',
+            fontWeight: 600,
           }}
         >
-          ★ කරුණාකර ඉංග්‍රීසි කැපිටල් අකුරින් පැහැදිලිව පුරවන්න / Please fill clearly in <strong>ENGLISH CAPITAL LETTERS</strong>.
+          ★ කරුණාකර සියලුම තොරතුරු පැහැදිලි අත්අකුරින් නිවැරදිව සම්පූර්ණ කරන්න.
         </div>
       </div>
 
@@ -152,23 +153,23 @@ function SingleA5Form({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-evenly',
-          fontSize: '9.2px',
+          fontSize: '9.6px',
           padding: '4px 0',
         }}
       >
         {/* Row 1: NIC + Gender */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
-            <span style={{ fontWeight: 700 }}>1. ජා.හැ. අංකය / NIC:</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
+            <span style={{ fontWeight: 700 }}>1. ජා.හැ. අංකය:</span>
             <DigitBoxes count={12} />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-            <span style={{ fontWeight: 700 }}>2. ස්ත්‍රී/පුරුෂ / Gender:</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px', whiteSpace: 'nowrap' }}>
+            <span style={{ fontWeight: 700 }}>2. ස්ත්‍රී/පුරුෂ බව:</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-              <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block' }} /> Male
+              <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block' }} /> පුරුෂ
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-              <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block' }} /> Female
+              <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block' }} /> ස්ත්‍රී
             </span>
           </div>
         </div>
@@ -176,29 +177,29 @@ function SingleA5Form({
         {/* Row 2: Full Name */}
         <div>
           <div style={{ fontWeight: 700, marginBottom: '2px' }}>
-            3. සම්පූර්ණ නම (ජා.හැ. පරිදි) / Full Name according to NIC (BLOCK CAPITALS):
+            3. සම්පූර්ණ නම:
           </div>
-          <div style={{ borderBottom: '1px dotted #475569', height: '19px', marginBottom: '3px' }} />
-          <div style={{ borderBottom: '1px dotted #475569', height: '19px' }} />
+          <div style={{ borderBottom: '1px dotted #475569', height: '20px', marginBottom: '3px' }} />
+          <div style={{ borderBottom: '1px dotted #475569', height: '20px' }} />
         </div>
 
         {/* Row 3: Name with initials + DOB */}
         <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end' }}>
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, marginBottom: '2px' }}>
-              4. මුලකුරු සහිත නම / Name with Initials:
+              4. මුලකුරු සහිත නම:
             </div>
-            <div style={{ borderBottom: '1px dotted #475569', height: '19px' }} />
+            <div style={{ borderBottom: '1px dotted #475569', height: '20px' }} />
           </div>
           <div style={{ width: '148px', flexShrink: 0 }}>
             <div style={{ fontWeight: 700, marginBottom: '2px' }}>
-              5. උපන් දිනය / Birthday:
+              5. උපන් දිනය:
             </div>
             <div
               style={{
                 border: '1px solid #475569',
                 borderRadius: '3px',
-                height: '20px',
+                height: '21px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-around',
@@ -206,7 +207,7 @@ function SingleA5Form({
                 color: '#64748b',
               }}
             >
-              <span>DD</span>/<span>MM</span>/<span>YYYY</span>
+              <span>දින</span>/<span>මස</span>/<span>වර්ෂය</span>
             </div>
           </div>
         </div>
@@ -214,16 +215,16 @@ function SingleA5Form({
         {/* Row 4: Address */}
         <div>
           <div style={{ fontWeight: 700, marginBottom: '2px' }}>
-            6. පෞද්ගලික ලිපිනය / Permanent Address:
+            6. පෞද්ගලික ලිපිනය:
           </div>
-          <div style={{ borderBottom: '1px dotted #475569', height: '19px', marginBottom: '3px' }} />
-          <div style={{ borderBottom: '1px dotted #475569', height: '19px' }} />
+          <div style={{ borderBottom: '1px dotted #475569', height: '20px', marginBottom: '3px' }} />
+          <div style={{ borderBottom: '1px dotted #475569', height: '20px' }} />
         </div>
 
         {/* Row 5: WhatsApp Number */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
           <span style={{ fontWeight: 700 }}>
-            7. සිසුවාගේ WhatsApp අංකය / Student WhatsApp No (10 digits):
+            7. සිසුවාගේ WhatsApp දුරකථන අංකය:
           </span>
           <DigitBoxes count={10} />
         </div>
@@ -233,19 +234,19 @@ function SingleA5Form({
           style={{
             border: '1px solid #94a3b8',
             borderRadius: '5px',
-            padding: '6px 8px',
+            padding: '6.5px 8px',
             background: '#fafafa',
           }}
         >
           <div style={{ marginBottom: '6px' }}>
             <span style={{ fontWeight: 700 }}>
-              8. මව / පියා / භාරකරුගේ නම / Parent or Guardian Name:
+              8. මව / පියා / භාරකරුගේ නම:
             </span>
-            <div style={{ borderBottom: '1px dotted #475569', height: '18px', marginTop: '2px' }} />
+            <div style={{ borderBottom: '1px dotted #475569', height: '19px', marginTop: '2px' }} />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
             <span style={{ fontWeight: 700 }}>
-              9. භාරකරුගේ දුරකථන අංකය / Guardian Contact No:
+              9. භාරකරුගේ දුරකථන අංකය:
             </span>
             <DigitBoxes count={10} />
           </div>
@@ -256,40 +257,40 @@ function SingleA5Form({
           style={{
             border: '1.2px solid #334155',
             borderRadius: '5px',
-            padding: '6px 8px',
+            padding: '6.5px 8px',
             background: '#f8fafc',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '6px' }}>
             <span style={{ fontWeight: 700 }}>
-              10. අ.පො.ස. (සා.පෙළ) ICT හදාරා තිබේද? / Have you followed G.C.E. O/L ICT?
+              10. ඔබ අ.පො.ස. (සා.පෙළ) ICT විෂය හදාරා තිබේද?
             </span>
-            <div style={{ display: 'flex', gap: '12px', whiteSpace: 'nowrap', fontWeight: 700 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3.5px' }}>
-                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> ඔව් / Yes
+            <div style={{ display: 'flex', gap: '14px', whiteSpace: 'nowrap', fontWeight: 700 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> ඔව්
               </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3.5px' }}>
-                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> නැත / No
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> නැත
               </span>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
             <span style={{ fontWeight: 700 }}>
-              11. වෙනත් පරිගණක පාඨමාලාවක් හදාරා තිබේද? / Followed any other Computer course?
+              11. ඔබ වෙනත් පරිගණක පාඨමාලාවක් හදාරා තිබේද?
             </span>
-            <div style={{ display: 'flex', gap: '12px', whiteSpace: 'nowrap', fontWeight: 700 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3.5px' }}>
-                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> ඔව් / Yes
+            <div style={{ display: 'flex', gap: '14px', whiteSpace: 'nowrap', fontWeight: 700 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> ඔව්
               </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3.5px' }}>
-                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> නැත / No
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span style={{ width: '12px', height: '12px', border: '1.3px solid #0f172a', display: 'inline-block', background: '#fff' }} /> නැත
               </span>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', fontSize: '8.3px', color: '#334155' }}>
-            <span style={{ whiteSpace: 'nowrap' }}>ඔව් නම් පාඨමාලාව සඳහන් කරන්න / If Yes, specify course:</span>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', fontSize: '8.8px', color: '#334155' }}>
+            <span style={{ whiteSpace: 'nowrap' }}>ඔව් නම්, හදාරා ඇති පාඨමාලාව සඳහන් කරන්න:</span>
             <div style={{ flex: 1, borderBottom: '1px dotted #475569', height: '15px' }} />
           </div>
         </div>
@@ -297,29 +298,29 @@ function SingleA5Form({
         {/* Course Selection Table */}
         <div>
           <div style={{ fontWeight: 700, marginBottom: '4px' }}>
-            12. ලියාපදිංචි වීමට අවශ්‍ය පාඨමාලා ඉදිරියෙන් (✓) ලකුණ යොදන්න / Tick (✓) Registering Course(s):
+            12. ලියාපදිංචි වීමට අවශ්‍ය පාඨමාලා ඉදිරියෙන් (✓) ලකුණ යොදන්න:
           </div>
           <table
             style={{
               width: '100%',
               borderCollapse: 'collapse',
-              fontSize: '8.8px',
+              fontSize: '9px',
             }}
           >
             <thead>
               <tr style={{ background: '#e2e8f0' }}>
-                <th style={{ border: '1px solid #64748b', padding: '3.5px 5px', width: '26px', textAlign: 'center' }}>✓</th>
-                <th style={{ border: '1px solid #64748b', padding: '3.5px 7px', textAlign: 'left' }}>පාඨමාලාව / Course Name</th>
-                <th style={{ border: '1px solid #64748b', padding: '3.5px 6px', width: '68px', textAlign: 'center' }}>Batch</th>
+                <th style={{ border: '1px solid #64748b', padding: '3.5px 5px', width: '28px', textAlign: 'center' }}>✓</th>
+                <th style={{ border: '1px solid #64748b', padding: '3.5px 7px', textAlign: 'left' }}>පාඨමාලාව</th>
+                <th style={{ border: '1px solid #64748b', padding: '3.5px 6px', width: '76px', textAlign: 'center' }}>කණ්ඩායම</th>
                 {showFees && (
-                  <th style={{ border: '1px solid #64748b', padding: '3.5px 7px', width: '74px', textAlign: 'right' }}>Fees (Rs.)</th>
+                  <th style={{ border: '1px solid #64748b', padding: '3.5px 7px', width: '78px', textAlign: 'right' }}>ගාස්තුව</th>
                 )}
               </tr>
             </thead>
             <tbody>
               {courses.slice(0, 5).map((c) => (
                 <tr key={c.id}>
-                  <td style={{ border: '1px solid #64748b', padding: '4px 5px', textAlign: 'center' }}>
+                  <td style={{ border: '1px solid #64748b', padding: '4.5px 5px', textAlign: 'center' }}>
                     <span
                       style={{
                         display: 'inline-block',
@@ -330,13 +331,13 @@ function SingleA5Form({
                       }}
                     />
                   </td>
-                  <td style={{ border: '1px solid #64748b', padding: '4px 7px', fontWeight: 600 }}>{c.course_name}</td>
-                  <td style={{ border: '1px solid #64748b', padding: '4px 6px', textAlign: 'center' }}>
-                    {c.year} / B{c.batch}
+                  <td style={{ border: '1px solid #64748b', padding: '4.5px 7px', fontWeight: 600 }}>{c.course_name}</td>
+                  <td style={{ border: '1px solid #64748b', padding: '4.5px 6px', textAlign: 'center' }}>
+                    {c.year} / {c.batch}
                   </td>
                   {showFees && (
-                    <td style={{ border: '1px solid #64748b', padding: '4px 7px', textAlign: 'right', fontWeight: 600 }}>
-                      Rs. {Number(c.fees).toLocaleString()}
+                    <td style={{ border: '1px solid #64748b', padding: '4.5px 7px', textAlign: 'right', fontWeight: 600 }}>
+                      රු. {Number(c.fees).toLocaleString()}
                     </td>
                   )}
                 </tr>
@@ -346,20 +347,20 @@ function SingleA5Form({
         </div>
       </div>
 
-      {/* Bottom Declaration & Signatures (Date + Applicant Signature only) */}
+      {/* Bottom Declaration & Signatures (Sinhala only, Date + Applicant Signature) */}
       <div style={{ paddingTop: '4px' }}>
-        <div style={{ fontSize: '7.8px', color: '#334155', marginBottom: '12px', lineHeight: 1.3 }}>
-          ඉහත සඳහන් තොරතුරු සත්‍ය හා නිවැරදි බවත්, ආයතනයේ නීති රීතිවලට එකඟව පාඨමාලාව හදාරන බවත් ප්‍රකාශ කරමි. / I certify that the above information is true and correct.
+        <div style={{ fontSize: '8.2px', color: '#334155', marginBottom: '12px', lineHeight: 1.35 }}>
+          ඉහත සඳහන් තොරතුරු සත්‍ය හා නිවැරදි බවත්, ආයතනයේ නීති රීතිවලට එකඟව පාඨමාලාව හදාරන බවත් මෙයින් සහතික කරමි.
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '36px', fontSize: '8.5px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '36px', fontSize: '8.8px' }}>
           <div style={{ width: '38%', textAlign: 'center' }}>
             <div style={{ borderBottom: '1px dotted #0f172a', height: '16px', marginBottom: '3px' }} />
-            <div style={{ fontWeight: 700 }}>දිනය / Date</div>
+            <div style={{ fontWeight: 700 }}>දිනය</div>
           </div>
           <div style={{ width: '52%', textAlign: 'center' }}>
             <div style={{ borderBottom: '1px dotted #0f172a', height: '16px', marginBottom: '3px' }} />
-            <div style={{ fontWeight: 700 }}>අයදුම්කරුගේ අත්සන / Applicant Signature</div>
+            <div style={{ fontWeight: 700 }}>අයදුම්කරුගේ අත්සන</div>
           </div>
         </div>
 
@@ -370,12 +371,12 @@ function SingleA5Form({
             borderTop: '1px solid #cbd5e1',
             display: 'flex',
             justifyContent: 'space-between',
-            fontSize: '7.5px',
+            fontSize: '7.6px',
             color: '#475569',
           }}
         >
-          <span>Online Registration Portal: <strong>https://itdlhgodakawela.edu.lk/register</strong></span>
-          <span>ITDLH Godakawela — Serving Since 1999</span>
+          <span>මාර්ගගත ලියාපදිංචිය: <strong>https://itdlhgodakawela.edu.lk/register</strong></span>
+          <span>ITDLH ගොඩකවෙල — 1999 සිට</span>
         </div>
       </div>
     </div>
@@ -448,7 +449,7 @@ export default function ApplicationFormPrintPage() {
               Online Form
             </Link>
             <span className="text-white/30">|</span>
-            <h1 className="font-800 text-base text-white">Printable A5 Student Application Form</h1>
+            <h1 className="font-800 text-base text-white">A5 සිසු ලියාපදිංචි අයදුම්පත්‍රය</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -514,26 +515,33 @@ export default function ApplicationFormPrintPage() {
         </div>
       </div>
 
-      {/* Helper banner */}
+      {/* Helper banner with Word .docx & PDF downloads */}
       <div className="no-print max-w-6xl mx-auto px-6 pt-5">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
           <span>
-            💡 <strong>Tip:</strong> Choose <strong>&quot;Single A5&quot;</strong> when printing directly on A5 paper or sharing as an A5 PDF, or choose <strong>&quot;2 × A5 on A4 Sheet&quot;</strong> to print two A5 forms side-by-side on standard A4 paper and cut down the middle.
+            💡 <strong>Downloads:</strong> Download the editable <strong>Microsoft Word (.docx)</strong> file to customize text, or print directly in Single A5 / 2-up A4 format.
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="/forms/ITDLH_Application_Form_A5.docx"
+              download
+              className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-700 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              ⬇ Editable Word (.docx)
+            </a>
             <a
               href="/forms/ITDLH_Application_Form_A5.pdf"
               download
               className="text-primary font-700 hover:underline"
             >
-              ⬇ Pre-made A5 PDF
+              ⬇ A5 PDF
             </a>
             <a
               href="/forms/ITDLH_Application_Form_A4_2up_A5.pdf"
               download
               className="text-primary font-700 hover:underline"
             >
-              ⬇ Pre-made 2-up A4 PDF
+              ⬇ 2-up A4 PDF
             </a>
           </div>
         </div>
