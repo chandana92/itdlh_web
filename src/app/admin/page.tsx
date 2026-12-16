@@ -12,10 +12,22 @@ interface RegistrationBatch {
   created_at: string;
 }
 
+interface CourseItem {
+  id: number;
+  year: string;
+  batch: string;
+  course_name: string;
+  fees: number;
+  is_active: number;
+  created_at?: string;
+}
+
 interface Registration {
   id: number;
   batch_year: string;
   batch_id: number | null;
+  batch_number?: string | null;
+  batch_label?: string | null;
   full_name: string;
   name_with_initials: string;
   nic: string;
@@ -25,15 +37,20 @@ interface Registration {
   whatsapp_number: string;
   guardian_name: string;
   guardian_contact: string;
+  ol_ict: string | null;
+  other_computer_course: string | null;
+  other_course_details: string | null;
+  in_whatsapp_group: number;
   selected_courses: string;
   courses_list: string;
+  courses_pipe?: string;
   status: 'Pending' | 'Approved' | 'Rejected';
   notes: string;
   created_at: string;
 }
 
 interface PrintOptions {
-  mode: 'current' | 'group_by_course';
+  mode: 'current' | 'group_by_course' | 'whatsapp_report';
   includeSignature: boolean;
 }
 
@@ -45,19 +62,48 @@ const STATUS_COLORS: Record<string, string> = {
 
 const ADMIN_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'itdlh2026';
 
-type AdminTab = 'registrations' | 'batches';
+type AdminTab = 'registrations' | 'courses' | 'batches';
 
-// Helper: parse courses string into array
-function parseCourses(coursesStr: string): string[] {
-  if (!coursesStr) return [];
-  return coursesStr.split(',').map((c) => c.trim()).filter(Boolean);
+function escapeHtml(str: string | null | undefined): string {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Helper: parse courses from registration safely
+function getRegCourses(reg: Pick<Registration, 'courses_pipe' | 'courses_list' | 'selected_courses'>): string[] {
+  if (reg.courses_pipe) {
+    return reg.courses_pipe.split(' || ').map((c) => c.trim()).filter(Boolean);
+  }
+  const raw = reg.courses_list || reg.selected_courses || '';
+  if (!raw) return [];
+  return raw.split(',').map((c) => c.trim()).filter(Boolean);
 }
 
 // Helper: render courses as numbered list HTML for print
-function coursesAsHtmlList(coursesStr: string): string {
-  const list = parseCourses(coursesStr);
+function coursesAsHtmlList(reg: Registration): string {
+  const list = getRegCourses(reg);
   if (list.length === 0) return '—';
-  return `<ol style="margin:0;padding-left:18px;">${list.map((c) => `<li>${c}</li>`).join('')}</ol>`;
+  return `<ol style="margin:0;padding-left:18px;">${list.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ol>`;
+}
+
+function formatOtherCourse(reg: Registration): string {
+  if (!reg.other_computer_course) return '—';
+  if (reg.other_computer_course === 'Yes' && reg.other_course_details) {
+    return `Yes (${reg.other_course_details})`;
+  }
+  return reg.other_computer_course;
+}
+
+function toWaLink(phone: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (digits.length === 10 && digits.startsWith('0')) {
+    return `https://wa.me/94${digits.slice(1)}`;
+  }
+  return `https://wa.me/${digits}`;
 }
 
 export default function AdminPage() {
@@ -71,17 +117,30 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [batchYearFilter, setBatchYearFilter] = useState('All');
+  const [batchFilter, setBatchFilter] = useState('All'); // 'All' | 'id:<batch_id>' | 'year:<batch_year>'
   const [courseFilter, setCourseFilter] = useState('All');
+  const [whatsappFilter, setWhatsappFilter] = useState<'All' | 'joined' | 'missing'>('All');
+  const [togglingWaId, setTogglingWaId] = useState<number | null>(null);
+
   const [selected, setSelected] = useState<Registration | null>(null);
   const [editStatus, setEditStatus] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editInWhatsapp, setEditInWhatsapp] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
 
   // Print options modal
   const [showPrintOptions, setShowPrintOptions] = useState(false);
   const [printOptions, setPrintOptions] = useState<PrintOptions>({ mode: 'current', includeSignature: false });
+
+  // Courses state
+  const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(false);
+  const [showCourseForm, setShowCourseForm] = useState(false);
+  const [courseForm, setCourseForm] = useState({ year: '', batch: '', course_name: '', fees: '' });
+  const [editCourse, setEditCourse] = useState<CourseItem | null>(null);
+  const [courseSaving, setCourseSaving] = useState(false);
+  const [deleteCourseConfirm, setDeleteCourseConfirm] = useState<number | null>(null);
 
   // Batches state
   const [batches, setBatches] = useState<RegistrationBatch[]>([]);
@@ -99,7 +158,11 @@ export default function AdminPage() {
       const params = new URLSearchParams();
       if (statusFilter !== 'All') params.set('status', statusFilter);
       if (search) params.set('search', search);
-      if (batchYearFilter !== 'All') params.set('batch_year', batchYearFilter);
+      if (batchFilter.startsWith('id:')) {
+        params.set('batch_id', batchFilter.slice(3));
+      } else if (batchFilter.startsWith('year:')) {
+        params.set('batch_year', batchFilter.slice(5));
+      }
       const res = await fetch(`/api/registrations?${params}`);
       const data = await res.json();
       if (data.success) setRegistrations(data.data);
@@ -108,7 +171,7 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search, batchYearFilter]);
+  }, [statusFilter, search, batchFilter]);
 
   const fetchBatches = useCallback(async () => {
     setBatchesLoading(true);
@@ -127,12 +190,26 @@ export default function AdminPage() {
     }
   }, []);
 
+  const fetchCourses = useCallback(async () => {
+    setCoursesLoading(true);
+    try {
+      const res = await fetch('/api/courses?all=1');
+      const data = await res.json();
+      if (data.success) setCourses(data.data);
+    } catch {
+      // silent
+    } finally {
+      setCoursesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (authed) {
       fetchRegistrations();
       fetchBatches();
+      fetchCourses();
     }
-  }, [authed, fetchRegistrations, fetchBatches]);
+  }, [authed, fetchRegistrations, fetchBatches, fetchCourses]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,19 +225,62 @@ export default function AdminPage() {
     setSelected(reg);
     setEditStatus(reg.status);
     setEditNotes(reg.notes || '');
+    setEditInWhatsapp(Boolean(reg.in_whatsapp_group));
+  };
+
+  const handleToggleWhatsappGroup = async (reg: Registration) => {
+    const nextVal = reg.in_whatsapp_group ? 0 : 1;
+    setTogglingWaId(reg.id);
+    // Optimistic update
+    setRegistrations((prev) =>
+      prev.map((r) => (r.id === reg.id ? { ...r, in_whatsapp_group: nextVal } : r))
+    );
+    if (selected?.id === reg.id) {
+      setSelected((prev) => (prev ? { ...prev, in_whatsapp_group: nextVal } : null));
+      setEditInWhatsapp(Boolean(nextVal));
+    }
+    try {
+      const res = await fetch(`/api/registrations/${reg.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ in_whatsapp_group: nextVal }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        // Revert on error
+        setRegistrations((prev) =>
+          prev.map((r) => (r.id === reg.id ? { ...r, in_whatsapp_group: reg.in_whatsapp_group } : r))
+        );
+      }
+    } catch {
+      setRegistrations((prev) =>
+        prev.map((r) => (r.id === reg.id ? { ...r, in_whatsapp_group: reg.in_whatsapp_group } : r))
+      );
+    } finally {
+      setTogglingWaId(null);
+    }
   };
 
   const handleSave = async () => {
     if (!selected) return;
     setSaving(true);
     try {
+      const nextWa = editInWhatsapp ? 1 : 0;
       await fetch(`/api/registrations/${selected.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: editStatus, notes: editNotes }),
+        body: JSON.stringify({
+          status: editStatus,
+          notes: editNotes,
+          in_whatsapp_group: nextWa,
+        }),
       });
       setRegistrations((prev) =>
-        prev.map((r) => r.id === selected.id ? { ...r, status: editStatus as Registration['status'], notes: editNotes } : r)
+        prev.map((r) =>
+          r.id === selected.id
+            ? { ...r, status: editStatus as Registration['status'], notes: editNotes, in_whatsapp_group: nextWa }
+            : r
+        )
       );
       setSelected(null);
     } finally {
@@ -175,60 +295,113 @@ export default function AdminPage() {
     if (selected?.id === id) setSelected(null);
   };
 
-  // Get unique batch years from registrations
-  const batchYears = ['All', ...Array.from(new Set(registrations.map((r) => r.batch_year).filter(Boolean))).sort().reverse()];
+  // Build Batch Filter dropdown options (specific batches + any legacy batch years)
+  const batchFilterOptions: { value: string; label: string }[] = [
+    { value: 'All', label: 'All Batches' },
+    ...batches.map((b) => ({
+      value: `id:${b.id}`,
+      label: `${b.batch_year} (Batch ${b.batch_number}) — ${b.label}`,
+    })),
+  ];
+  const knownBatchYears = new Set(batches.map((b) => b.batch_year));
+  Array.from(new Set(registrations.map((r) => r.batch_year).filter(Boolean)))
+    .sort()
+    .reverse()
+    .forEach((yr) => {
+      if (!knownBatchYears.has(yr)) {
+        batchFilterOptions.push({ value: `year:${yr}`, label: `Batch Year ${yr}` });
+      }
+    });
 
   // Get unique courses from all registrations for the course filter dropdown
   const allCourseNames = Array.from(
-    new Set(
-      registrations.flatMap((r) => parseCourses(r.courses_list || r.selected_courses || ''))
-    )
+    new Set(registrations.flatMap((r) => getRegCourses(r)))
   ).sort();
   const courseOptions = ['All', ...allCourseNames];
 
-  // Apply course filter client-side (since API doesn't support it)
-  const filteredRegistrations = courseFilter === 'All'
+  // Apply course filter first (for WhatsApp group counters)
+  const courseFilteredRegistrations = courseFilter === 'All'
     ? registrations
-    : registrations.filter((r) => {
-        const courses = parseCourses(r.courses_list || r.selected_courses || '');
-        return courses.includes(courseFilter);
-      });
+    : registrations.filter((r) => getRegCourses(r).includes(courseFilter));
+
+  const waCounts = {
+    total: courseFilteredRegistrations.length,
+    joined: courseFilteredRegistrations.filter((r) => Boolean(r.in_whatsapp_group)).length,
+    missing: courseFilteredRegistrations.filter((r) => !r.in_whatsapp_group).length,
+  };
+
+  // Apply WhatsApp group filter client-side
+  const filteredRegistrations = whatsappFilter === 'All'
+    ? courseFilteredRegistrations
+    : whatsappFilter === 'joined'
+    ? courseFilteredRegistrations.filter((r) => Boolean(r.in_whatsapp_group))
+    : courseFilteredRegistrations.filter((r) => !r.in_whatsapp_group);
+
+  const selectedBatchOptionLabel =
+    batchFilterOptions.find((o) => o.value === batchFilter)?.label || 'All Batches';
 
   // Export CSV
   const handleExportCSV = () => {
-    const headers = ['Ref', 'Name', 'NIC', 'DOB', 'Gender', 'Address', 'WhatsApp', 'Guardian', 'Guardian Contact', 'Courses', 'Batch Year', 'Status', 'Notes', 'Registered At'];
+    const headers = [
+      'Ref',
+      'Name with Initials',
+      'Full Name',
+      'NIC',
+      'DOB',
+      'Gender',
+      'Address',
+      'WhatsApp',
+      'In WhatsApp Group',
+      'Guardian',
+      'Guardian Contact',
+      'G.C.E. O/L ICT',
+      'Other Computer Course',
+      'Other Course Details',
+      'Courses',
+      'Batch Year',
+      'Batch No',
+      'Status',
+      'Notes',
+      'Registered At',
+    ];
     const rows = filteredRegistrations.map((r) => [
       `REG-${String(r.id).padStart(5, '0')}`,
-      r.full_name,
+      `"${(r.name_with_initials || '').replace(/"/g, '""')}"`,
+      `"${(r.full_name || '').replace(/"/g, '""')}"`,
       r.nic,
       r.date_of_birth ? r.date_of_birth.split('T')[0] : '',
       r.gender,
       `"${(r.address || '').replace(/"/g, '""')}"`,
       r.whatsapp_number,
-      r.guardian_name,
+      r.in_whatsapp_group ? 'Yes' : 'No',
+      `"${(r.guardian_name || '').replace(/"/g, '""')}"`,
       r.guardian_contact,
-      `"${(r.courses_list || r.selected_courses || '').replace(/"/g, '""')}"`,
+      r.ol_ict || '',
+      r.other_computer_course || '',
+      `"${(r.other_course_details || '').replace(/"/g, '""')}"`,
+      `"${getRegCourses(r).join(', ').replace(/"/g, '""')}"`,
       r.batch_year,
+      r.batch_number || '',
       r.status,
       `"${(r.notes || '').replace(/"/g, '""')}"`,
       r.created_at ? new Date(r.created_at).toLocaleDateString() : '',
     ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `registrations_${batchYearFilter !== 'All' ? batchYearFilter : 'all'}_${courseFilter !== 'All' ? courseFilter.replace(/\s+/g, '_') : 'all_courses'}_${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = `registrations_${whatsappFilter !== 'All' ? `wa_${whatsappFilter}_` : ''}${new Date().toISOString().split('T')[0]}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const handlePrintSingle = (reg: Registration) => {
-    const courses = reg.courses_list || reg.selected_courses || '';
     const win = window.open('', '_blank');
     if (!win) return;
+    const batchText = reg.batch_number ? `${reg.batch_year} (Batch ${reg.batch_number})` : reg.batch_year;
     win.document.write(`
-      <html><head><title>Registration - ${reg.name_with_initials}</title>
+      <html><head><title>Registration - ${escapeHtml(reg.name_with_initials)}</title>
       <style>
         body { font-family: Arial, sans-serif; padding: 30px; color: #111; }
         h1 { font-size: 20px; margin-bottom: 4px; }
@@ -245,20 +418,22 @@ export default function AdminPage() {
         @media print { body { padding: 10px; } }
       </style></head><body>
       <h1>ITDLH Godakawela — Student Registration</h1>
-      <div class="sub">Batch ${reg.batch_year} | REG-${String(reg.id).padStart(5, '0')} | Registered: ${new Date(reg.created_at).toLocaleDateString()}</div>
+      <div class="sub">Batch ${escapeHtml(batchText)} | REG-${String(reg.id).padStart(5, '0')} | Registered: ${new Date(reg.created_at).toLocaleDateString()}</div>
       <table>
-        <tr><td>Full Name</td><td>${reg.full_name}</td></tr>
-        <tr><td>Name with Initials</td><td>${reg.name_with_initials}</td></tr>
-        <tr><td>NIC</td><td>${reg.nic}</td></tr>
-        <tr><td>Date of Birth</td><td>${reg.date_of_birth ? reg.date_of_birth.split('T')[0] : ''}</td></tr>
-        <tr><td>Gender</td><td>${reg.gender}</td></tr>
-        <tr><td>Address</td><td>${reg.address}</td></tr>
-        <tr><td>WhatsApp</td><td>${reg.whatsapp_number}</td></tr>
-        <tr><td>Guardian Name</td><td>${reg.guardian_name}</td></tr>
-        <tr><td>Guardian Contact</td><td>${reg.guardian_contact}</td></tr>
-        <tr><td>Registered Courses</td><td>${coursesAsHtmlList(courses)}</td></tr>
+        <tr><td>Full Name</td><td>${escapeHtml(reg.full_name)}</td></tr>
+        <tr><td>Name with Initials</td><td>${escapeHtml(reg.name_with_initials)}</td></tr>
+        <tr><td>NIC</td><td>${escapeHtml(reg.nic)}</td></tr>
+        <tr><td>Date of Birth</td><td>${escapeHtml(reg.date_of_birth ? reg.date_of_birth.split('T')[0] : '')}</td></tr>
+        <tr><td>Gender</td><td>${escapeHtml(reg.gender)}</td></tr>
+        <tr><td>Address</td><td>${escapeHtml(reg.address)}</td></tr>
+        <tr><td>WhatsApp</td><td>${escapeHtml(reg.whatsapp_number)} (${reg.in_whatsapp_group ? 'In WhatsApp Group' : 'Not in WhatsApp Group'})</td></tr>
+        <tr><td>Guardian Name</td><td>${escapeHtml(reg.guardian_name)}</td></tr>
+        <tr><td>Guardian Contact</td><td>${escapeHtml(reg.guardian_contact)}</td></tr>
+        <tr><td>Followed G.C.E. O/L ICT?</td><td>${escapeHtml(reg.ol_ict || '—')}</td></tr>
+        <tr><td>Followed Other Computer Course?</td><td>${escapeHtml(formatOtherCourse(reg))}</td></tr>
+        <tr><td>Registered Courses</td><td>${coursesAsHtmlList(reg)}</td></tr>
         <tr><td>Status</td><td><span class="badge ${reg.status}">${reg.status}</span></td></tr>
-        ${reg.notes ? `<tr><td>Notes</td><td>${reg.notes}</td></tr>` : ''}
+        ${reg.notes ? `<tr><td>Notes</td><td>${escapeHtml(reg.notes)}</td></tr>` : ''}
       </table>
       </body></html>
     `);
@@ -268,23 +443,29 @@ export default function AdminPage() {
 
   // Build print HTML for a single student card
   const buildStudentCard = (reg: Registration, includeSignature: boolean): string => {
-    const courses = reg.courses_list || reg.selected_courses || '';
+    const batchText = reg.batch_number ? `${reg.batch_year} (Batch ${reg.batch_number})` : reg.batch_year;
     return `
       <div class="student-card">
         <div class="card-header">
           <div>
-            <div class="student-name">${reg.name_with_initials}</div>
-            <div class="student-sub">${reg.full_name} &nbsp;|&nbsp; NIC: ${reg.nic} &nbsp;|&nbsp; REG-${String(reg.id).padStart(5, '0')}</div>
+            <div class="student-name">${escapeHtml(reg.name_with_initials)}</div>
+            <div class="student-sub">${escapeHtml(reg.full_name)} &nbsp;|&nbsp; NIC: ${escapeHtml(reg.nic)} &nbsp;|&nbsp; REG-${String(reg.id).padStart(5, '0')}</div>
           </div>
-          <div class="badge ${reg.status}">${reg.status}</div>
+          <div>
+            <span class="badge ${reg.status}">${reg.status}</span>
+            <span class="badge ${reg.in_whatsapp_group ? 'Approved' : 'Rejected'}" style="margin-left:4px;">
+              ${reg.in_whatsapp_group ? 'WA: Joined' : 'WA: Missing'}
+            </span>
+          </div>
         </div>
         <table>
-          <tr><td>Date of Birth</td><td>${reg.date_of_birth ? reg.date_of_birth.split('T')[0] : ''}</td><td>Gender</td><td>${reg.gender}</td></tr>
-          <tr><td>WhatsApp</td><td>${reg.whatsapp_number}</td><td>Batch Year</td><td>${reg.batch_year}</td></tr>
-          <tr><td>Address</td><td colspan="3">${reg.address}</td></tr>
-          <tr><td>Guardian</td><td>${reg.guardian_name}</td><td>Guardian Contact</td><td>${reg.guardian_contact}</td></tr>
-          <tr><td valign="top">Registered Courses</td><td colspan="3">${coursesAsHtmlList(courses)}</td></tr>
-          ${reg.notes ? `<tr><td>Notes</td><td colspan="3">${reg.notes}</td></tr>` : ''}
+          <tr><td>Date of Birth</td><td>${escapeHtml(reg.date_of_birth ? reg.date_of_birth.split('T')[0] : '')}</td><td>Gender</td><td>${escapeHtml(reg.gender)}</td></tr>
+          <tr><td>WhatsApp</td><td>${escapeHtml(reg.whatsapp_number)}</td><td>Batch</td><td>${escapeHtml(batchText)}</td></tr>
+          <tr><td>Address</td><td colspan="3">${escapeHtml(reg.address)}</td></tr>
+          <tr><td>Guardian</td><td>${escapeHtml(reg.guardian_name)}</td><td>Guardian Contact</td><td>${escapeHtml(reg.guardian_contact)}</td></tr>
+          <tr><td>G.C.E. O/L ICT</td><td>${escapeHtml(reg.ol_ict || '—')}</td><td>Other IT Course</td><td>${escapeHtml(formatOtherCourse(reg))}</td></tr>
+          <tr><td valign="top">Registered Courses</td><td colspan="3">${coursesAsHtmlList(reg)}</td></tr>
+          ${reg.notes ? `<tr><td>Notes</td><td colspan="3">${escapeHtml(reg.notes)}</td></tr>` : ''}
         </table>
         ${includeSignature ? `
         <div class="signature-row">
@@ -297,27 +478,30 @@ export default function AdminPage() {
   };
 
   const handleAdvancedPrint = () => {
-    const data = filteredRegistrations;
+    const sourceForWaReport = whatsappFilter === 'All' ? courseFilteredRegistrations : filteredRegistrations;
+    const data = printOptions.mode === 'whatsapp_report' ? sourceForWaReport : filteredRegistrations;
     if (data.length === 0) return;
 
     const win = window.open('', '_blank');
     if (!win) return;
 
-    const batchLabel = batchYearFilter !== 'All' ? `Batch ${batchYearFilter}` : 'All Batches';
     const courseLabel = courseFilter !== 'All' ? ` — ${courseFilter}` : '';
-    const title = `ITDLH Godakawela — Student Registrations (${batchLabel}${courseLabel})`;
+    const title =
+      printOptions.mode === 'whatsapp_report'
+        ? `ITDLH Godakawela — WhatsApp Group Membership Report (${selectedBatchOptionLabel}${courseLabel})`
+        : `ITDLH Godakawela — Student Registrations (${selectedBatchOptionLabel}${courseLabel})`;
 
     const commonStyles = `
       body { font-family: Arial, sans-serif; padding: 20px; color: #111; font-size: 12px; }
       h1 { font-size: 16px; margin-bottom: 2px; }
-      .report-sub { color: #555; font-size: 11px; margin-bottom: 20px; }
+      .report-sub { color: #555; font-size: 11px; margin-bottom: 16px; }
       .student-card { border: 1px solid #ccc; border-radius: 6px; padding: 12px; margin-bottom: 16px; page-break-inside: avoid; }
       .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
       .student-name { font-size: 14px; font-weight: bold; }
       .student-sub { font-size: 11px; color: #555; margin-top: 2px; }
       table { width: 100%; border-collapse: collapse; font-size: 11px; }
-      td { padding: 4px 8px; border: 1px solid #e0e0e0; }
-      td:first-child, td:nth-child(3) { font-weight: bold; background: #f7f7f7; width: 18%; }
+      td, th { padding: 5px 8px; border: 1px solid #dcdcdc; text-align: left; }
+      .student-card td:first-child, .student-card td:nth-child(3) { font-weight: bold; background: #f7f7f7; width: 18%; }
       ol { margin: 0; padding-left: 16px; }
       ol li { margin-bottom: 1px; }
       .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: bold; white-space: nowrap; }
@@ -329,48 +513,182 @@ export default function AdminPage() {
       .sig-line { border-bottom: 1px solid #333; height: 28px; margin-bottom: 4px; }
       .sig-label { font-size: 10px; color: #555; text-align: center; }
       .course-group-header { background: #1a3a5c; color: white; padding: 8px 12px; border-radius: 6px; margin: 20px 0 10px; font-size: 13px; font-weight: bold; }
-      .course-group-count { font-size: 11px; font-weight: normal; opacity: 0.8; margin-left: 8px; }
+      .wa-missing-header { background: #991b1b; color: white; padding: 8px 12px; border-radius: 6px; margin: 16px 0 8px; font-size: 13px; font-weight: bold; }
+      .wa-joined-header { background: #166534; color: white; padding: 8px 12px; border-radius: 6px; margin: 22px 0 8px; font-size: 13px; font-weight: bold; }
+      .course-group-count { font-size: 11px; font-weight: normal; opacity: 0.85; margin-left: 8px; }
+      .wa-summary { display: flex; gap: 16px; margin-bottom: 16px; }
+      .wa-stat { border: 1px solid #ddd; border-radius: 6px; padding: 8px 14px; background: #fafafa; }
+      .wa-stat strong { font-size: 15px; display: block; }
+      .wa-table th { background: #f3f4f6; font-weight: bold; font-size: 11px; }
+      .chk-box { display: inline-block; width: 13px; height: 13px; border: 1.5px solid #333; border-radius: 2px; }
       @media print { body { padding: 8px; } }
     `;
 
-    let bodyContent = `<h1>${title}</h1><div class="report-sub">Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; Total: ${data.length} student(s)</div>`;
+    let bodyContent = `<h1>${escapeHtml(title)}</h1><div class="report-sub">Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; Total: ${data.length} student(s)</div>`;
 
-    if (printOptions.mode === 'group_by_course') {
-      // Group students by course
+    if (printOptions.mode === 'whatsapp_report') {
+      const missingList = data.filter((r) => !r.in_whatsapp_group);
+      const joinedList = data.filter((r) => Boolean(r.in_whatsapp_group));
+
+      bodyContent += `
+        <div class="wa-summary">
+          <div class="wa-stat"><strong>${data.length}</strong>Total Students</div>
+          <div class="wa-stat" style="border-color:#86efac;background:#f0fdf4;"><strong style="color:#166534;">${joinedList.length}</strong>In WhatsApp Group</div>
+          <div class="wa-stat" style="border-color:#fca5a5;background:#fef2f2;"><strong style="color:#991b1b;">${missingList.length}</strong>Not in WhatsApp Group</div>
+        </div>
+      `;
+
+      const renderWaTable = (rows: Registration[], isMissing: boolean) => {
+        if (rows.length === 0) {
+          return `<p style="color:#666;font-style:italic;margin:8px 0 16px;">No students in this list.</p>`;
+        }
+        return `
+          <table class="wa-table">
+            <thead>
+              <tr>
+                <th style="width:32px;">#</th>
+                <th style="width:82px;">Ref</th>
+                <th>Student Name</th>
+                <th style="width:98px;">NIC</th>
+                <th style="width:92px;">WhatsApp No</th>
+                <th style="width:92px;">Guardian Tel</th>
+                <th>Courses</th>
+                ${isMissing ? '<th style="width:55px;text-align:center;">Added</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map(
+                  (r, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td>REG-${String(r.id).padStart(5, '0')}</td>
+                  <td><strong>${escapeHtml(r.name_with_initials)}</strong><br/><span style="font-size:10px;color:#555;">${escapeHtml(r.full_name)}</span></td>
+                  <td>${escapeHtml(r.nic)}</td>
+                  <td><strong>${escapeHtml(r.whatsapp_number)}</strong></td>
+                  <td>${escapeHtml(r.guardian_contact)}</td>
+                  <td>${escapeHtml(getRegCourses(r).join(', '))}</td>
+                  ${isMissing ? '<td style="text-align:center;"><span class="chk-box"></span></td>' : ''}
+                </tr>
+              `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        `;
+      };
+
+      if (whatsappFilter !== 'joined') {
+        bodyContent += `<div class="wa-missing-header">NOT in WhatsApp Group — Missing Students <span class="course-group-count">(${missingList.length} student${missingList.length !== 1 ? 's' : ''})</span></div>`;
+        bodyContent += renderWaTable(missingList, true);
+      }
+
+      if (whatsappFilter !== 'missing') {
+        bodyContent += `<div class="wa-joined-header">IN WhatsApp Group — Joined Students <span class="course-group-count">(${joinedList.length} student${joinedList.length !== 1 ? 's' : ''})</span></div>`;
+        bodyContent += renderWaTable(joinedList, false);
+      }
+    } else if (printOptions.mode === 'group_by_course') {
       const courseMap: Record<string, Registration[]> = {};
       data.forEach((reg) => {
-        const courses = parseCourses(reg.courses_list || reg.selected_courses || '');
-        if (courses.length === 0) {
+        const regCourses = getRegCourses(reg);
+        if (regCourses.length === 0) {
           const key = 'No Course Assigned';
           if (!courseMap[key]) courseMap[key] = [];
           courseMap[key].push(reg);
         } else {
-          courses.forEach((course) => {
+          regCourses.forEach((course) => {
             if (!courseMap[course]) courseMap[course] = [];
             courseMap[course].push(reg);
           });
         }
       });
 
-      Object.entries(courseMap).sort(([a], [b]) => a.localeCompare(b)).forEach(([course, students]) => {
-        bodyContent += `<div class="course-group-header">${course}<span class="course-group-count">(${students.length} student${students.length !== 1 ? 's' : ''})</span></div>`;
-        students.forEach((reg) => {
-          bodyContent += buildStudentCard(reg, printOptions.includeSignature);
+      Object.entries(courseMap)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .forEach(([course, students]) => {
+          bodyContent += `<div class="course-group-header">${escapeHtml(course)}<span class="course-group-count">(${students.length} student${students.length !== 1 ? 's' : ''})</span></div>`;
+          students.forEach((reg) => {
+            bodyContent += buildStudentCard(reg, printOptions.includeSignature);
+          });
         });
-      });
     } else {
       data.forEach((reg) => {
         bodyContent += buildStudentCard(reg, printOptions.includeSignature);
       });
     }
 
-    win.document.write(`<html><head><title>${title}</title><style>${commonStyles}</style></head><body>${bodyContent}</body></html>`);
+    win.document.write(`<html><head><title>${escapeHtml(title)}</title><style>${commonStyles}</style></head><body>${bodyContent}</body></html>`);
     win.document.close();
     win.print();
     setShowPrintOptions(false);
   };
 
-  // Batch management
+  // Course management handlers
+  const handleCreateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCourseSaving(true);
+    try {
+      const res = await fetch('/api/courses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          year: courseForm.year,
+          batch: courseForm.batch,
+          course_name: courseForm.course_name,
+          fees: parseFloat(courseForm.fees) || 0,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setCourseForm({ year: '', batch: '', course_name: '', fees: '' });
+        setShowCourseForm(false);
+        fetchCourses();
+      }
+    } finally {
+      setCourseSaving(false);
+    }
+  };
+
+  const handleUpdateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editCourse) return;
+    setCourseSaving(true);
+    try {
+      await fetch(`/api/courses/${editCourse.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          year: editCourse.year,
+          batch: editCourse.batch,
+          course_name: editCourse.course_name,
+          fees: editCourse.fees,
+          is_active: editCourse.is_active,
+        }),
+      });
+      setEditCourse(null);
+      fetchCourses();
+    } finally {
+      setCourseSaving(false);
+    }
+  };
+
+  const handleToggleCourseActive = async (course: CourseItem) => {
+    const newActive = course.is_active === 1 ? 0 : 1;
+    await fetch(`/api/courses/${course.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_active: newActive }),
+    });
+    fetchCourses();
+  };
+
+  const handleDeleteCourse = async (id: number) => {
+    await fetch(`/api/courses/${id}`, { method: 'DELETE' });
+    setDeleteCourseConfirm(null);
+    fetchCourses();
+  };
+
+  // Batch management handlers
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     setBatchSaving(true);
@@ -429,7 +747,7 @@ export default function AdminPage() {
     fetchBatches();
   };
 
-  // Login screen
+  // Login screen (password hint removed for security)
   if (!authed) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center px-6">
@@ -450,7 +768,7 @@ export default function AdminPage() {
                 type="password"
                 value={pwInput}
                 onChange={(e) => setPwInput(e.target.value)}
-                placeholder="Enter password"
+                placeholder="Enter admin password"
                 autoFocus
                 className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
               />
@@ -460,10 +778,7 @@ export default function AdminPage() {
               Sign In
             </button>
           </form>
-          <p className="text-center text-xs text-muted-foreground mt-4">
-            Default password: <code className="bg-muted px-1.5 py-0.5 rounded text-foreground">itdlh2026</code>
-          </p>
-          <div className="text-center mt-4">
+          <div className="text-center mt-5">
             <Link href="/" className="text-sm text-muted-foreground hover:text-foreground transition-colors">← Back to Home</Link>
           </div>
         </div>
@@ -483,39 +798,66 @@ export default function AdminPage() {
       {/* Top bar */}
       <div className="bg-primary text-primary-foreground py-4 px-6 print:hidden">
         <div className="max-w-7xl mx-auto flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <Link href="/" className="text-white/70 hover:text-white transition-colors text-sm font-600">← Home</Link>
             <span className="text-white/30">|</span>
             <h1 className="text-white font-800 text-base">Admin Panel</h1>
-            {activeBatch && (
+            {activeBatch ? (
               <span className="bg-green-500/20 text-green-200 text-xs font-700 px-3 py-1 rounded-full border border-green-400/30">
-                🟢 Active: {activeBatch.label}
+                🟢 Active: {activeBatch.label} ({activeBatch.batch_year} · B{activeBatch.batch_number})
               </span>
-            )}
-            {!activeBatch && (
+            ) : (
               <span className="bg-red-500/20 text-red-200 text-xs font-700 px-3 py-1 rounded-full border border-red-400/30">
                 🔴 No Active Batch
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <Link
+              href="/register/application-form"
+              target="_blank"
+              className="flex items-center gap-2 bg-accent text-accent-foreground hover:bg-accent/90 text-xs sm:text-sm font-700 px-3.5 py-2 rounded-xl transition-colors"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
+              </svg>
+              A5 Application Form
+            </Link>
             {activeTab === 'registrations' && (
               <>
-                <button onClick={handleExportCSV} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white text-sm font-600 px-4 py-2 rounded-xl transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <button
+                  onClick={() => {
+                    setPrintOptions((p) => ({ ...p, mode: 'whatsapp_report' }));
+                    setShowPrintOptions(true);
+                  }}
+                  className="flex items-center gap-2 bg-green-500/20 hover:bg-green-500/30 border border-green-400/30 text-white text-xs sm:text-sm font-600 px-3.5 py-2 rounded-xl transition-colors"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                  </svg>
+                  WhatsApp Report
+                </button>
+                <button onClick={handleExportCSV} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-600 px-3.5 py-2 rounded-xl transition-colors">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
                   </svg>
                   Export CSV
                 </button>
-                <button onClick={() => setShowPrintOptions(true)} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white text-sm font-600 px-4 py-2 rounded-xl transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <button
+                  onClick={() => {
+                    setPrintOptions((p) => ({ ...p, mode: 'current' }));
+                    setShowPrintOptions(true);
+                  }}
+                  className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-600 px-3.5 py-2 rounded-xl transition-colors"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z" />
                   </svg>
                   Print Report
                 </button>
               </>
             )}
-            <button onClick={() => setAuthed(false)} className="text-white/60 hover:text-white text-sm font-600 transition-colors">
+            <button onClick={() => setAuthed(false)} className="text-white/60 hover:text-white text-sm font-600 transition-colors ml-1">
               Sign Out
             </button>
           </div>
@@ -525,15 +867,16 @@ export default function AdminPage() {
       {/* Tabs */}
       <div className="bg-card border-b border-border print:hidden">
         <div className="max-w-7xl mx-auto px-6">
-          <div className="flex gap-1">
+          <div className="flex gap-1 overflow-x-auto">
             {([
               { key: 'registrations', label: 'Student Registrations', icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
-              { key: 'batches', label: 'Registration Settings', icon: 'M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z' },
+              { key: 'courses', label: 'Courses & Fees', icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' },
+              { key: 'batches', label: 'Registration Batches', icon: 'M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z' },
             ] as const).map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
-                className={`flex items-center gap-2 px-5 py-4 text-sm font-700 border-b-2 transition-colors ${
+                className={`flex items-center gap-2 px-5 py-4 text-sm font-700 border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === tab.key
                     ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
@@ -553,8 +896,8 @@ export default function AdminPage() {
         {/* ===== REGISTRATIONS TAB ===== */}
         {activeTab === 'registrations' && (
           <>
-            {/* Stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6 print:hidden">
+            {/* Status Stats */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4 print:hidden">
               {(['All', 'Pending', 'Approved', 'Rejected'] as const).map((s) => (
                 <button
                   key={s}
@@ -573,6 +916,53 @@ export default function AdminPage() {
               ))}
             </div>
 
+            {/* WhatsApp Group Quick Filter Bar */}
+            <div className="bg-card border border-border rounded-2xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-green-100 flex items-center justify-center flex-shrink-0">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="#16a34a" aria-hidden="true">
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-sm font-700 text-foreground">WhatsApp Group Membership</p>
+                  <p className="text-xs text-muted-foreground">Click a student&apos;s badge in the table to mark or unmark them in the WhatsApp group</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setWhatsappFilter('All')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-700 border transition-all ${
+                    whatsappFilter === 'All'
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  All ({waCounts.total})
+                </button>
+                <button
+                  onClick={() => setWhatsappFilter('joined')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-700 border transition-all ${
+                    whatsappFilter === 'joined'
+                      ? 'bg-green-600 text-white border-green-600'
+                      : 'bg-green-50 border-green-200 text-green-800 hover:bg-green-100'
+                  }`}
+                >
+                  ✓ In Group ({waCounts.joined})
+                </button>
+                <button
+                  onClick={() => setWhatsappFilter('missing')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-700 border transition-all ${
+                    whatsappFilter === 'missing'
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-red-50 border-red-200 text-red-800 hover:bg-red-100'
+                  }`}
+                >
+                  ✗ Not in Group ({waCounts.missing})
+                </button>
+              </div>
+            </div>
+
             {/* Search & filter */}
             <div className="flex flex-col sm:flex-row gap-3 mb-6 print:hidden flex-wrap">
               <div className="relative flex-1 min-w-[200px]">
@@ -588,12 +978,12 @@ export default function AdminPage() {
                 />
               </div>
               <select
-                value={batchYearFilter}
-                onChange={(e) => setBatchYearFilter(e.target.value)}
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
                 className="px-4 py-3 rounded-xl border border-border bg-card text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
               >
-                {batchYears.map((y) => (
-                  <option key={y} value={y}>{y === 'All' ? 'All Batches' : `Batch ${y}`}</option>
+                {batchFilterOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
               <select
@@ -638,6 +1028,8 @@ export default function AdminPage() {
                         <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider">Name</th>
                         <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider hidden sm:table-cell">NIC</th>
                         <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider hidden md:table-cell">WhatsApp</th>
+                        <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider">WA Group</th>
+                        <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider hidden xl:table-cell">ICT Bg</th>
                         <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider hidden lg:table-cell">Courses</th>
                         <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider hidden md:table-cell">Batch</th>
                         <th className="text-left px-4 py-3 font-700 text-foreground text-xs uppercase tracking-wider">Status</th>
@@ -647,15 +1039,55 @@ export default function AdminPage() {
                     <tbody className="divide-y divide-border">
                       {filteredRegistrations.map((reg) => (
                         <tr key={reg.id} className="hover:bg-muted/30 transition-colors">
-                          <td className="px-4 py-3 font-700 text-primary text-xs">REG-{String(reg.id).padStart(5, '0')}</td>
+                          <td className="px-4 py-3 font-700 text-primary text-xs whitespace-nowrap">REG-{String(reg.id).padStart(5, '0')}</td>
                           <td className="px-4 py-3">
                             <div className="font-600 text-foreground">{reg.name_with_initials}</div>
-                            <div className="text-xs text-muted-foreground">{reg.full_name}</div>
+                            <div className="text-xs text-muted-foreground truncate max-w-[180px]">{reg.full_name}</div>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground hidden sm:table-cell">{reg.nic}</td>
-                          <td className="px-4 py-3 text-muted-foreground hidden md:table-cell">{reg.whatsapp_number}</td>
-                          <td className="px-4 py-3 text-muted-foreground hidden lg:table-cell text-xs max-w-xs truncate">{reg.courses_list || reg.selected_courses}</td>
-                          <td className="px-4 py-3 text-muted-foreground hidden md:table-cell text-xs">{reg.batch_year}</td>
+                          <td className="px-4 py-3 text-muted-foreground hidden sm:table-cell font-mono text-xs">{reg.nic}</td>
+                          <td className="px-4 py-3 text-muted-foreground hidden md:table-cell whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs">{reg.whatsapp_number}</span>
+                              {reg.whatsapp_number && (
+                                <a
+                                  href={toWaLink(reg.whatsapp_number)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Open WhatsApp chat"
+                                  className="text-green-600 hover:text-green-700"
+                                >
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                                  </svg>
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              disabled={togglingWaId === reg.id}
+                              onClick={() => handleToggleWhatsappGroup(reg)}
+                              title="Click to toggle WhatsApp group membership"
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-700 border transition-all cursor-pointer ${
+                                reg.in_whatsapp_group
+                                  ? 'bg-green-100 text-green-800 border-green-300 hover:bg-green-200'
+                                  : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                              }`}
+                            >
+                              {reg.in_whatsapp_group ? '✓ Joined' : '✗ Missing'}
+                            </button>
+                          </td>
+                          <td className="px-4 py-3 hidden xl:table-cell text-xs text-muted-foreground whitespace-nowrap">
+                            <div>O/L: <strong className="text-foreground">{reg.ol_ict || '—'}</strong></div>
+                            <div>Other: <strong className="text-foreground">{reg.other_computer_course || '—'}</strong></div>
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground hidden lg:table-cell text-xs max-w-[220px] truncate">
+                            {getRegCourses(reg).join(', ')}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground hidden md:table-cell text-xs whitespace-nowrap">
+                            {reg.batch_number ? `${reg.batch_year} (B${reg.batch_number})` : reg.batch_year}
+                          </td>
                           <td className="px-4 py-3">
                             <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-700 border ${STATUS_COLORS[reg.status]}`}>
                               {reg.status}
@@ -676,11 +1108,12 @@ export default function AdminPage() {
                 <div className="px-4 py-3 border-t border-border text-xs text-muted-foreground flex items-center justify-between flex-wrap gap-2">
                   <span>
                     Showing {filteredRegistrations.length} registration{filteredRegistrations.length !== 1 ? 's' : ''}
-                    {batchYearFilter !== 'All' ? ` for batch ${batchYearFilter}` : ''}
+                    {batchFilter !== 'All' ? ` · ${selectedBatchOptionLabel}` : ''}
                     {courseFilter !== 'All' ? ` · Course: ${courseFilter}` : ''}
+                    {whatsappFilter !== 'All' ? ` · WhatsApp: ${whatsappFilter === 'joined' ? 'In Group' : 'Not in Group'}` : ''}
                   </span>
                   {activeBatch && (
-                    <span className="text-green-600 font-600">Current Active Batch: {activeBatch.label} ({activeBatch.batch_year})</span>
+                    <span className="text-green-600 font-600">Current Active Batch: {activeBatch.label} ({activeBatch.batch_year} · B{activeBatch.batch_number})</span>
                   )}
                 </div>
               </div>
@@ -688,7 +1121,198 @@ export default function AdminPage() {
           </>
         )}
 
-        {/* ===== REGISTRATION SETTINGS TAB ===== */}
+        {/* ===== COURSES MANAGEMENT TAB ===== */}
+        {activeTab === 'courses' && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h2 className="text-xl font-800 text-foreground">Courses &amp; Fees</h2>
+                <p className="text-muted-foreground text-sm mt-1">
+                  Manage courses displayed on the student registration form and printable A5 application form. Only <strong>Active</strong> courses appear to students.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setEditCourse(null);
+                  setCourseForm({
+                    year: activeBatch?.batch_year || new Date().getFullYear().toString(),
+                    batch: activeBatch?.batch_number || '1',
+                    course_name: '',
+                    fees: '3600',
+                  });
+                  setShowCourseForm(true);
+                }}
+                className="btn-primary text-sm"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                New Course
+              </button>
+            </div>
+
+            {(showCourseForm || editCourse) && (
+              <div className="bg-card border border-border rounded-2xl p-6">
+                <h3 className="font-700 text-foreground text-base mb-4">{editCourse ? 'Edit Course' : 'Add New Course'}</h3>
+                <form onSubmit={editCourse ? handleUpdateCourse : handleCreateCourse} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-sm font-700 text-foreground mb-1.5">Year <span className="text-red-500">*</span></label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 2027"
+                        value={editCourse ? editCourse.year : courseForm.year}
+                        onChange={(e) =>
+                          editCourse
+                            ? setEditCourse({ ...editCourse, year: e.target.value })
+                            : setCourseForm({ ...courseForm, year: e.target.value })
+                        }
+                        required
+                        className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-700 text-foreground mb-1.5">Batch No <span className="text-red-500">*</span></label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 1"
+                        value={editCourse ? editCourse.batch : courseForm.batch}
+                        onChange={(e) =>
+                          editCourse
+                            ? setEditCourse({ ...editCourse, batch: e.target.value })
+                            : setCourseForm({ ...courseForm, batch: e.target.value })
+                        }
+                        required
+                        className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-700 text-foreground mb-1.5">Course Fees (Rs.) <span className="text-red-500">*</span></label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="e.g. 3600"
+                        value={editCourse ? editCourse.fees : courseForm.fees}
+                        onChange={(e) =>
+                          editCourse
+                            ? setEditCourse({ ...editCourse, fees: parseFloat(e.target.value) || 0 })
+                            : setCourseForm({ ...courseForm, fees: e.target.value })
+                        }
+                        required
+                        className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-700 text-foreground mb-1.5">Course Name <span className="text-red-500">*</span></label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Office Level 1"
+                      value={editCourse ? editCourse.course_name : courseForm.course_name}
+                      onChange={(e) =>
+                        editCourse
+                          ? setEditCourse({ ...editCourse, course_name: e.target.value })
+                          : setCourseForm({ ...courseForm, course_name: e.target.value })
+                      }
+                      required
+                      className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                    />
+                  </div>
+                  <div className="flex gap-3">
+                    <button type="submit" disabled={courseSaving} className="btn-primary disabled:opacity-60">
+                      {courseSaving ? 'Saving...' : editCourse ? 'Update Course' : 'Add Course'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCourseForm(false);
+                        setEditCourse(null);
+                      }}
+                      className="btn-outline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {coursesLoading ? (
+              <div className="text-center py-12 text-muted-foreground">
+                <svg className="animate-spin mx-auto mb-3" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                </svg>
+                Loading courses...
+              </div>
+            ) : courses.length === 0 ? (
+              <div className="text-center py-12 text-muted-foreground bg-card border border-border rounded-2xl">
+                <p className="font-600">No courses created yet. Click &quot;New Course&quot; to add one.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {courses.map((course) => (
+                  <div
+                    key={course.id}
+                    className={`bg-card border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4 transition-all ${
+                      course.is_active === 1 ? 'border-green-300 bg-green-50/20' : 'border-border opacity-75'
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-700 border ${
+                            course.is_active === 1
+                              ? 'bg-green-100 text-green-800 border-green-300'
+                              : 'bg-muted text-muted-foreground border-border'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${course.is_active === 1 ? 'bg-green-500' : 'bg-gray-400'}`} />
+                          {course.is_active === 1 ? 'Active' : 'Hidden'}
+                        </span>
+                        <h3 className="font-700 text-foreground">{course.course_name}</h3>
+                      </div>
+                      <div className="flex gap-4 mt-2 text-xs text-muted-foreground flex-wrap">
+                        <span>Year: <strong className="text-foreground">{course.year}</strong></span>
+                        <span>Batch: <strong className="text-foreground">{course.batch}</strong></span>
+                        <span>Fees: <strong className="text-primary">Rs. {Number(course.fees).toLocaleString()}</strong></span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        onClick={() => handleToggleCourseActive(course)}
+                        className={`px-4 py-2 rounded-xl text-xs font-700 border transition-all ${
+                          course.is_active === 1
+                            ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                            : 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100'
+                        }`}
+                      >
+                        {course.is_active === 1 ? 'Hide' : 'Activate'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setEditCourse(course);
+                          setShowCourseForm(false);
+                        }}
+                        className="px-4 py-2 rounded-xl text-xs font-700 border border-border bg-card hover:border-primary/40 transition-all"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => setDeleteCourseConfirm(course.id)}
+                        className="px-4 py-2 rounded-xl text-xs font-700 border border-red-200 text-red-600 hover:bg-red-50 transition-all"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===== REGISTRATION BATCHES TAB ===== */}
         {activeTab === 'batches' && (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
@@ -747,7 +1371,7 @@ export default function AdminPage() {
                       <label className="block text-sm font-700 text-foreground mb-1.5">Batch Year <span className="text-red-500">*</span></label>
                       <input
                         type="text"
-                        placeholder="e.g. 2026"
+                        placeholder="e.g. 2027"
                         value={editBatch ? editBatch.batch_year : batchForm.batch_year}
                         onChange={(e) => editBatch ? setEditBatch({ ...editBatch, batch_year: e.target.value }) : setBatchForm({ ...batchForm, batch_year: e.target.value })}
                         required
@@ -758,7 +1382,7 @@ export default function AdminPage() {
                       <label className="block text-sm font-700 text-foreground mb-1.5">Batch Number <span className="text-red-500">*</span></label>
                       <input
                         type="text"
-                        placeholder="e.g. 4"
+                        placeholder="e.g. 1"
                         value={editBatch ? editBatch.batch_number : batchForm.batch_number}
                         onChange={(e) => editBatch ? setEditBatch({ ...editBatch, batch_number: e.target.value }) : setBatchForm({ ...batchForm, batch_number: e.target.value })}
                         required
@@ -770,7 +1394,7 @@ export default function AdminPage() {
                     <label className="block text-sm font-700 text-foreground mb-1.5">Label (Button Text) <span className="text-red-500">*</span></label>
                     <input
                       type="text"
-                      placeholder="e.g. Register for After A/L Batch 2026"
+                      placeholder="e.g. Register for 2027 Batch 1"
                       value={editBatch ? editBatch.label : batchForm.label}
                       onChange={(e) => editBatch ? setEditBatch({ ...editBatch, label: e.target.value }) : setBatchForm({ ...batchForm, label: e.target.value })}
                       required
@@ -787,7 +1411,7 @@ export default function AdminPage() {
                       onChange={(e) => editBatch ? setEditBatch({ ...editBatch, whatsapp_link: e.target.value }) : setBatchForm({ ...batchForm, whatsapp_link: e.target.value })}
                       className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
                     />
-                    <p className="text-xs text-muted-foreground mt-1">Students will see a "Join WhatsApp Group" button after successful registration.</p>
+                    <p className="text-xs text-muted-foreground mt-1">Students will see a &quot;Join WhatsApp Group&quot; button after successful registration.</p>
                   </div>
                   <div className="flex gap-3">
                     <button type="submit" disabled={batchSaving} className="btn-primary disabled:opacity-60">
@@ -878,7 +1502,9 @@ export default function AdminPage() {
             <div className="sticky top-0 bg-card border-b border-border px-6 py-4 flex items-center justify-between">
               <div>
                 <h2 className="font-800 text-foreground text-lg">{selected.name_with_initials}</h2>
-                <p className="text-xs text-muted-foreground">REG-{String(selected.id).padStart(5, '0')} · Batch {selected.batch_year}</p>
+                <p className="text-xs text-muted-foreground">
+                  REG-{String(selected.id).padStart(5, '0')} · Batch {selected.batch_number ? `${selected.batch_year} (Batch ${selected.batch_number})` : selected.batch_year}
+                </p>
               </div>
               <button onClick={() => setSelected(null)} className="w-9 h-9 rounded-xl hover:bg-muted flex items-center justify-center transition-colors">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -888,35 +1514,37 @@ export default function AdminPage() {
             </div>
 
             <div className="p-6 space-y-6">
-              <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                 {[
                   ['Full Name', selected.full_name],
                   ['NIC', selected.nic],
                   ['Date of Birth', selected.date_of_birth ? selected.date_of_birth.split('T')[0] : ''],
                   ['Gender', selected.gender],
-                  ['WhatsApp', selected.whatsapp_number],
+                  ['WhatsApp Number', selected.whatsapp_number],
+                  ['Batch', selected.batch_number ? `${selected.batch_year} (Batch ${selected.batch_number})` : selected.batch_year],
                   ['Guardian', selected.guardian_name],
                   ['Guardian Contact', selected.guardian_contact],
-                  ['Batch Year', selected.batch_year],
+                  ['Followed G.C.E. O/L ICT?', selected.ol_ict || '—'],
+                  ['Other Computer Course?', formatOtherCourse(selected)],
                 ].map(([label, value]) => (
                   <div key={label} className="bg-muted/40 rounded-xl p-3">
                     <div className="text-xs text-muted-foreground font-600 mb-0.5">{label}</div>
                     <div className="font-600 text-foreground text-sm">{value}</div>
                   </div>
                 ))}
-                <div className="col-span-2 bg-muted/40 rounded-xl p-3">
+                <div className="sm:col-span-2 bg-muted/40 rounded-xl p-3">
                   <div className="text-xs text-muted-foreground font-600 mb-0.5">Address</div>
                   <div className="font-600 text-foreground text-sm">{selected.address}</div>
                 </div>
                 {/* Registered Courses as numbered list */}
-                <div className="col-span-2 bg-primary/5 border border-primary/20 rounded-xl p-3">
+                <div className="sm:col-span-2 bg-primary/5 border border-primary/20 rounded-xl p-3">
                   <div className="text-xs text-primary font-600 mb-2">Registered Courses</div>
                   {(() => {
-                    const courses = parseCourses(selected.courses_list || selected.selected_courses || '');
-                    if (courses.length === 0) return <div className="text-sm text-muted-foreground">—</div>;
+                    const regCourses = getRegCourses(selected);
+                    if (regCourses.length === 0) return <div className="text-sm text-muted-foreground">—</div>;
                     return (
                       <ol className="list-decimal list-inside space-y-1">
-                        {courses.map((course, idx) => (
+                        {regCourses.map((course, idx) => (
                           <li key={idx} className="font-600 text-foreground text-sm">{course}</li>
                         ))}
                       </ol>
@@ -926,19 +1554,51 @@ export default function AdminPage() {
               </div>
 
               <div className="border-t border-border pt-5 space-y-4">
-                <h3 className="font-700 text-foreground text-sm">Update Status</h3>
-                <div className="flex gap-3">
-                  {(['Pending', 'Approved', 'Rejected'] as const).map((s) => (
+                {/* WhatsApp Group Membership toggle */}
+                <div>
+                  <h3 className="font-700 text-foreground text-sm mb-2">WhatsApp Group Status</h3>
+                  <div className="grid grid-cols-2 gap-3">
                     <button
-                      key={s}
-                      onClick={() => setEditStatus(s)}
-                      className={`flex-1 py-2.5 rounded-xl text-sm font-700 border transition-all ${
-                        editStatus === s ? STATUS_COLORS[s] + ' border-current' : 'border-border text-muted-foreground hover:border-primary/40'
+                      type="button"
+                      onClick={() => setEditInWhatsapp(true)}
+                      className={`py-2.5 px-4 rounded-xl text-sm font-700 border transition-all ${
+                        editInWhatsapp
+                          ? 'bg-green-100 text-green-800 border-green-400'
+                          : 'border-border text-muted-foreground hover:border-green-300'
                       }`}
                     >
-                      {s}
+                      ✓ In WhatsApp Group
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setEditInWhatsapp(false)}
+                      className={`py-2.5 px-4 rounded-xl text-sm font-700 border transition-all ${
+                        !editInWhatsapp
+                          ? 'bg-red-100 text-red-800 border-red-400'
+                          : 'border-border text-muted-foreground hover:border-red-300'
+                      }`}
+                    >
+                      ✗ Not in WhatsApp Group
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="font-700 text-foreground text-sm mb-2">Update Registration Status</h3>
+                  <div className="flex gap-3">
+                    {(['Pending', 'Approved', 'Rejected'] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setEditStatus(s)}
+                        className={`flex-1 py-2.5 rounded-xl text-sm font-700 border transition-all ${
+                          editStatus === s ? STATUS_COLORS[s] + ' border-current' : 'border-border text-muted-foreground hover:border-primary/40'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-sm font-700 text-foreground mb-1.5">Internal Notes</label>
@@ -987,15 +1647,16 @@ export default function AdminPage() {
               {/* Current filter summary */}
               <div className="bg-muted/40 rounded-xl p-3 text-xs text-muted-foreground space-y-1">
                 <div className="font-700 text-foreground text-sm mb-1">Current Filter</div>
-                <div>Batch: <strong className="text-foreground">{batchYearFilter === 'All' ? 'All Batches' : `Batch ${batchYearFilter}`}</strong></div>
+                <div>Batch: <strong className="text-foreground">{selectedBatchOptionLabel}</strong></div>
                 <div>Course: <strong className="text-foreground">{courseFilter === 'All' ? 'All Courses' : courseFilter}</strong></div>
                 <div>Status: <strong className="text-foreground">{statusFilter}</strong></div>
-                <div>Total students: <strong className="text-foreground">{filteredRegistrations.length}</strong></div>
+                <div>WhatsApp Filter: <strong className="text-foreground">{whatsappFilter === 'All' ? 'All (In Group & Not in Group)' : whatsappFilter === 'joined' ? 'In WhatsApp Group Only' : 'Not in WhatsApp Group Only'}</strong></div>
+                <div>Total matching students: <strong className="text-foreground">{filteredRegistrations.length}</strong></div>
               </div>
 
               {/* Print mode */}
               <div>
-                <label className="block text-sm font-700 text-foreground mb-2">Print Mode</label>
+                <label className="block text-sm font-700 text-foreground mb-2">Report Type</label>
                 <div className="space-y-2">
                   <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${printOptions.mode === 'current' ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'}`}>
                     <input
@@ -1007,7 +1668,7 @@ export default function AdminPage() {
                       className="mt-0.5 accent-primary"
                     />
                     <div>
-                      <div className="font-700 text-foreground text-sm">Current View (List)</div>
+                      <div className="font-700 text-foreground text-sm">Current View (Student Cards)</div>
                       <div className="text-xs text-muted-foreground mt-0.5">Print all students in the current filtered list, one card per student</div>
                     </div>
                   </label>
@@ -1022,39 +1683,55 @@ export default function AdminPage() {
                     />
                     <div>
                       <div className="font-700 text-foreground text-sm">Group by Course</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">Students grouped under each course heading — great for course-wise attendance sheets</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">Students grouped under each course heading</div>
+                    </div>
+                  </label>
+                  <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${printOptions.mode === 'whatsapp_report' ? 'border-green-600 bg-green-50/50' : 'border-border hover:border-green-400'}`}>
+                    <input
+                      type="radio"
+                      name="printMode"
+                      value="whatsapp_report"
+                      checked={printOptions.mode === 'whatsapp_report'}
+                      onChange={() => setPrintOptions((p) => ({ ...p, mode: 'whatsapp_report' }))}
+                      className="mt-0.5 accent-green-600"
+                    />
+                    <div>
+                      <div className="font-700 text-foreground text-sm">WhatsApp Group Membership Report</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">Compact checklist of students NOT in WhatsApp group (with phone numbers &amp; tick box) and students IN WhatsApp group</div>
                     </div>
                   </label>
                 </div>
               </div>
 
-              {/* Signature line */}
-              <div>
-                <label className="block text-sm font-700 text-foreground mb-2">Student Signature Line</label>
-                <label className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${printOptions.includeSignature ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'}`}>
-                  <input
-                    type="checkbox"
-                    checked={printOptions.includeSignature}
-                    onChange={(e) => setPrintOptions((p) => ({ ...p, includeSignature: e.target.checked }))}
-                    className="w-4 h-4 accent-primary"
-                  />
-                  <div>
-                    <div className="font-700 text-foreground text-sm">Include Signature Lines</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">Adds Student Signature, Date, and Authorized By lines at the bottom of each card</div>
-                  </div>
-                </label>
-              </div>
+              {/* Signature line (only for student cards) */}
+              {printOptions.mode !== 'whatsapp_report' && (
+                <div>
+                  <label className="block text-sm font-700 text-foreground mb-2">Student Signature Line</label>
+                  <label className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${printOptions.includeSignature ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'}`}>
+                    <input
+                      type="checkbox"
+                      checked={printOptions.includeSignature}
+                      onChange={(e) => setPrintOptions((p) => ({ ...p, includeSignature: e.target.checked }))}
+                      className="w-4 h-4 accent-primary"
+                    />
+                    <div>
+                      <div className="font-700 text-foreground text-sm">Include Signature Lines</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">Adds Student Signature, Date, and Authorized By lines at the bottom of each card</div>
+                    </div>
+                  </label>
+                </div>
+              )}
 
               <div className="flex gap-3 pt-2">
                 <button
                   onClick={handleAdvancedPrint}
-                  disabled={filteredRegistrations.length === 0}
+                  disabled={(printOptions.mode === 'whatsapp_report' ? courseFilteredRegistrations.length : filteredRegistrations.length) === 0}
                   className="btn-primary flex-1 justify-center disabled:opacity-50"
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z" />
                   </svg>
-                  Generate & Print
+                  Generate &amp; Print
                 </button>
                 <button onClick={() => setShowPrintOptions(false)} className="btn-outline px-6">
                   Cancel
@@ -1079,6 +1756,27 @@ export default function AdminPage() {
             <div className="flex gap-3">
               <button onClick={() => setDeleteConfirm(null)} className="btn-outline flex-1 justify-center">Cancel</button>
               <button onClick={() => handleDelete(deleteConfirm)} className="flex-1 justify-center inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-full font-700 text-sm transition-colors">
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete course confirm */}
+      {deleteCourseConfirm !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center">
+            <div className="w-14 h-14 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-red-600" aria-hidden="true">
+                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+              </svg>
+            </div>
+            <h3 className="font-800 text-foreground text-lg mb-2">Delete Course?</h3>
+            <p className="text-muted-foreground text-sm mb-6">If you only want to stop showing this course for new batches, click &quot;Hide&quot; instead.</p>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteCourseConfirm(null)} className="btn-outline flex-1 justify-center">Cancel</button>
+              <button onClick={() => handleDeleteCourse(deleteCourseConfirm)} className="flex-1 justify-center inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-full font-700 text-sm transition-colors">
                 Delete
               </button>
             </div>

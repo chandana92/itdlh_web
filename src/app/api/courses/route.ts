@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbPool, initDB } from '@/lib/db';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     await initDB();
     const pool = getDbPool();
+    const { searchParams } = new URL(req.url);
+    const includeAll = searchParams.get('all') === '1';
+
     const [rows] = await pool.execute(
-      'SELECT * FROM courses WHERE is_active = 1 ORDER BY year DESC, batch ASC, id ASC'
+      includeAll
+        ? 'SELECT * FROM courses ORDER BY is_active DESC, year DESC, batch DESC, id ASC'
+        : 'SELECT * FROM courses WHERE is_active = 1 ORDER BY year DESC, batch ASC, id ASC'
     );
     return NextResponse.json({ success: true, data: rows });
   } catch (error: any) {

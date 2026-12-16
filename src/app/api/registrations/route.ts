@@ -10,23 +10,45 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get('search');
     const nic = searchParams.get('nic');
     const batch_year = searchParams.get('batch_year');
+    const batch_id = searchParams.get('batch_id');
+    const whatsapp_group = searchParams.get('whatsapp_group');
 
-    // NIC lookup for registration check
+    // NIC lookup for registration check (scoped to current batch if batch_id is provided)
     if (nic) {
       const [rows]: any = await pool.execute(
-        'SELECT * FROM registrations WHERE nic = ?',
+        'SELECT * FROM registrations WHERE UPPER(nic) = UPPER(?) ORDER BY id DESC',
         [nic]
       );
+
       if (rows.length > 0) {
-        // Also fetch registered courses
-        const [courseRows]: any = await pool.execute(
-          'SELECT * FROM student_registered_courses WHERE registration_id = ?',
-          [rows[0].id]
-        );
+        let currentBatchMatch = null;
+        if (batch_id) {
+          currentBatchMatch = rows.find(
+            (r: any) =>
+              String(r.batch_id) === String(batch_id) ||
+              (r.batch_id === null && batch_year && String(r.batch_year) === String(batch_year))
+          );
+        } else {
+          currentBatchMatch = rows[0];
+        }
+
+        if (currentBatchMatch) {
+          const [courseRows]: any = await pool.execute(
+            'SELECT * FROM student_registered_courses WHERE registration_id = ?',
+            [currentBatchMatch.id]
+          );
+          return NextResponse.json({
+            success: true,
+            found: true,
+            data: { ...currentBatchMatch, registered_courses: courseRows },
+          });
+        }
+
+        // Student registered in a previous batch — return profile for convenient prefill
         return NextResponse.json({
           success: true,
-          found: true,
-          data: { ...rows[0], registered_courses: courseRows },
+          found: false,
+          previousData: rows[0],
         });
       }
       return NextResponse.json({ success: true, found: false });
@@ -34,8 +56,12 @@ export async function GET(req: NextRequest) {
 
     let query = `
       SELECT r.*,
-        GROUP_CONCAT(src.course_name ORDER BY src.id SEPARATOR ', ') as courses_list
+        rb.batch_number as batch_number,
+        rb.label as batch_label,
+        GROUP_CONCAT(src.course_name ORDER BY src.id SEPARATOR ', ') as courses_list,
+        GROUP_CONCAT(src.course_name ORDER BY src.id SEPARATOR ' || ') as courses_pipe
       FROM registrations r
+      LEFT JOIN registration_batches rb ON rb.id = r.batch_id
       LEFT JOIN student_registered_courses src ON src.registration_id = r.id
       WHERE 1=1
     `;
@@ -50,9 +76,17 @@ export async function GET(req: NextRequest) {
       const like = `%${search}%`;
       params.push(like, like, like, like);
     }
-    if (batch_year && batch_year !== 'All') {
+    if (batch_id && batch_id !== 'All') {
+      query += ' AND r.batch_id = ?';
+      params.push(Number(batch_id));
+    } else if (batch_year && batch_year !== 'All') {
       query += ' AND r.batch_year = ?';
       params.push(batch_year);
+    }
+    if (whatsapp_group === 'joined') {
+      query += ' AND r.in_whatsapp_group = 1';
+    } else if (whatsapp_group === 'missing') {
+      query += ' AND r.in_whatsapp_group = 0';
     }
     query += ' GROUP BY r.id ORDER BY r.created_at DESC';
 
@@ -79,12 +113,14 @@ export async function POST(req: NextRequest) {
     const {
       batch_year, batch_id, nic, full_name, name_with_initials, date_of_birth,
       gender, address, whatsapp_number, guardian_name, guardian_contact,
+      ol_ict, other_computer_course, other_course_details,
       selected_courses,
     } = body;
 
     const required = [batch_year, nic, full_name, name_with_initials, date_of_birth,
-      gender, address, whatsapp_number, guardian_name, guardian_contact, selected_courses];
-    if (required.some((v) => !v)) {
+      gender, address, whatsapp_number, guardian_name, guardian_contact,
+      ol_ict, other_computer_course, selected_courses];
+    if (required.some((v) => !v || (Array.isArray(v) && v.length === 0))) {
       return NextResponse.json({ success: false, error: 'All required fields must be filled.' }, { status: 400 });
     }
 
@@ -97,9 +133,25 @@ export async function POST(req: NextRequest) {
 
       const [result]: any = await conn.execute(
         `INSERT INTO registrations
-          (batch_year, batch_id, nic, full_name, name_with_initials, date_of_birth, gender, address, whatsapp_number, guardian_name, guardian_contact, selected_courses)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [batch_year, batch_id || null, nic, full_name, name_with_initials, date_of_birth, gender, address, whatsapp_number, guardian_name, guardian_contact, coursesStr]
+          (batch_year, batch_id, nic, full_name, name_with_initials, date_of_birth, gender, address, whatsapp_number, guardian_name, guardian_contact, ol_ict, other_computer_course, other_course_details, selected_courses)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          batch_year,
+          batch_id || null,
+          nic.toUpperCase(),
+          full_name,
+          name_with_initials,
+          date_of_birth,
+          gender,
+          address,
+          whatsapp_number,
+          guardian_name,
+          guardian_contact,
+          ol_ict || null,
+          other_computer_course || null,
+          other_computer_course === 'Yes' ? (other_course_details || null) : null,
+          coursesStr,
+        ]
       );
 
       const registrationId = result.insertId;
@@ -134,7 +186,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('POST /api/registrations error:', error);
     if (error?.code === 'ER_DUP_ENTRY') {
-      return NextResponse.json({ success: false, error: 'A registration with this NIC already exists.' }, { status: 409 });
+      return NextResponse.json({ success: false, error: 'A registration with this NIC already exists for the current batch.' }, { status: 409 });
     }
     if (error?.code === 'ECONNREFUSED' || error?.errno === -111) {
       return NextResponse.json(

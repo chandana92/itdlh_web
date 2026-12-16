@@ -1,16 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDbPool } from '@/lib/db';
+import { getDbPool, initDB } from '@/lib/db';
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    await initDB();
     const pool = getDbPool();
     const { id } = await params;
     const body = await req.json();
-    const { status, notes } = body;
+    const { status, notes, in_whatsapp_group } = body;
 
+    const updates: string[] = [];
+    const values: any[] = [];
+
+    if (status !== undefined) {
+      updates.push('status = ?');
+      values.push(status);
+    }
+    if (notes !== undefined) {
+      updates.push('notes = ?');
+      values.push(notes || null);
+    }
+    if (in_whatsapp_group !== undefined) {
+      updates.push('in_whatsapp_group = ?');
+      values.push(in_whatsapp_group ? 1 : 0);
+    }
+
+    if (updates.length === 0) {
+      return NextResponse.json({ success: false, error: 'No fields to update.' }, { status: 400 });
+    }
+
+    values.push(id);
     await pool.execute(
-      'UPDATE registrations SET status = ?, notes = ? WHERE id = ?',
-      [status, notes || null, id]
+      `UPDATE registrations SET ${updates.join(', ')} WHERE id = ?`,
+      values
     );
 
     return NextResponse.json({ success: true });
@@ -25,12 +47,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    await initDB();
     const pool = getDbPool();
     const { id } = await params;
     const body = await req.json();
     const {
       full_name, name_with_initials, date_of_birth, gender,
-      address, whatsapp_number, guardian_name, guardian_contact, selected_courses,
+      address, whatsapp_number, guardian_name, guardian_contact,
+      ol_ict, other_computer_course, other_course_details,
+      selected_courses,
     } = body;
 
     const coursesArr: string[] = Array.isArray(selected_courses) ? selected_courses : [selected_courses];
@@ -44,9 +69,25 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         `UPDATE registrations SET
           full_name = ?, name_with_initials = ?, date_of_birth = ?,
           gender = ?, address = ?, whatsapp_number = ?,
-          guardian_name = ?, guardian_contact = ?, selected_courses = ?
+          guardian_name = ?, guardian_contact = ?,
+          ol_ict = ?, other_computer_course = ?, other_course_details = ?,
+          selected_courses = ?
          WHERE id = ?`,
-        [full_name, name_with_initials, date_of_birth, gender, address, whatsapp_number, guardian_name, guardian_contact, coursesStr, id]
+        [
+          full_name,
+          name_with_initials,
+          date_of_birth,
+          gender,
+          address,
+          whatsapp_number,
+          guardian_name,
+          guardian_contact,
+          ol_ict || null,
+          other_computer_course || null,
+          other_computer_course === 'Yes' ? (other_course_details || null) : null,
+          coursesStr,
+          id,
+        ]
       );
 
       // Delete old course registrations and re-insert
@@ -85,6 +126,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    await initDB();
     const pool = getDbPool();
     const { id } = await params;
     // Delete course registrations first (FK safety)

@@ -85,10 +85,12 @@ export default function ContactSection() {
                 </div>
                 <span className="text-muted-foreground text-xs font-700 uppercase tracking-wider">වෙබ් අඩවිය — Website</span>
               </div>
-              <p className="text-foreground font-600 text-sm">itdlhgodakawela.edu.lk</p>
-              <span className="inline-flex items-center gap-1.5 mt-2 text-xs font-600 bg-accent/15 text-accent-foreground px-3 py-1 rounded-full">
-                <span className="w-1.5 h-1.5 rounded-full bg-accent inline-block" />
-                ළඟදීම — Coming Soon
+              <a href="https://itdlhgodakawela.edu.lk" className="text-foreground font-600 text-sm hover:text-primary transition-colors">
+                itdlhgodakawela.edu.lk
+              </a>
+              <span className="inline-flex items-center gap-1.5 mt-2 text-xs font-600 bg-green-100 text-green-800 px-3 py-1 rounded-full block w-fit">
+                <span className="w-1.5 h-1.5 rounded-full bg-green-600 inline-block" />
+                සජීවී වෙබ් අඩවිය — Online Portal Active
               </span>
             </div>
           </div>

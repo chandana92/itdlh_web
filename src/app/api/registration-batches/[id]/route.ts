@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDbPool } from '@/lib/db';
+import { getDbPool, initDB } from '@/lib/db';
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    await initDB();
     const pool = getDbPool();
     const { id } = await params;
     const body = await req.json();
@@ -13,22 +14,38 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       await pool.execute('UPDATE registration_batches SET is_active = 0');
     }
 
+    const updates: string[] = [];
+    const values: any[] = [];
+
+    if (batch_year !== undefined) {
+      updates.push('batch_year = ?');
+      values.push(batch_year);
+    }
+    if (batch_number !== undefined) {
+      updates.push('batch_number = ?');
+      values.push(batch_number);
+    }
+    if (label !== undefined) {
+      updates.push('label = ?');
+      values.push(label);
+    }
+    if (whatsapp_link !== undefined) {
+      updates.push('whatsapp_link = ?');
+      values.push(whatsapp_link || null);
+    }
+    if (is_active !== undefined) {
+      updates.push('is_active = ?');
+      values.push(is_active ? 1 : 0);
+    }
+
+    if (updates.length === 0) {
+      return NextResponse.json({ success: false, error: 'No fields to update.' }, { status: 400 });
+    }
+
+    values.push(id);
     await pool.execute(
-      `UPDATE registration_batches SET
-        batch_year = COALESCE(?, batch_year),
-        batch_number = COALESCE(?, batch_number),
-        label = COALESCE(?, label),
-        whatsapp_link = ?,
-        is_active = COALESCE(?, is_active)
-       WHERE id = ?`,
-      [
-        batch_year ?? null,
-        batch_number ?? null,
-        label ?? null,
-        whatsapp_link !== undefined ? (whatsapp_link || null) : undefined,
-        is_active !== undefined ? (is_active ? 1 : 0) : null,
-        id,
-      ]
+      `UPDATE registration_batches SET ${updates.join(', ')} WHERE id = ?`,
+      values
     );
 
     return NextResponse.json({ success: true });
@@ -43,6 +60,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    await initDB();
     const pool = getDbPool();
     const { id } = await params;
     await pool.execute('DELETE FROM registration_batches WHERE id = ?', [id]);

@@ -29,13 +29,17 @@ interface FormData {
   whatsapp_number: string;
   guardian_name: string;
   guardian_contact: string;
+  ol_ict: string;
+  other_computer_course: string;
+  other_course_details: string;
   selected_courses: string[];
 }
 
 const INITIAL: FormData = {
   nic: '', full_name: '', name_with_initials: '', date_of_birth: '',
   gender: '', address: '', whatsapp_number: '', guardian_name: '',
-  guardian_contact: '', selected_courses: [],
+  guardian_contact: '', ol_ict: '', other_computer_course: '',
+  other_course_details: '', selected_courses: [],
 };
 
 function generateInitials(fullName: string): string {
@@ -60,6 +64,7 @@ export default function RegisterPage() {
   const [searchDone, setSearchDone] = useState(false);
   const [existingId, setExistingId] = useState<number | null>(null);
   const [isUpdate, setIsUpdate] = useState(false);
+  const [prefilledFromPrevious, setPrefilledFromPrevious] = useState(false);
 
   const [form, setForm] = useState<FormData>(INITIAL);
   const [submitting, setSubmitting] = useState(false);
@@ -101,12 +106,17 @@ export default function RegisterPage() {
     setError('');
     setSearchDone(false);
     try {
-      let res = await fetch(`/api/registrations?nic=${searchNic}`);
+      const params = new URLSearchParams({ nic: searchNic });
+      if (activeBatch?.id) params.set('batch_id', String(activeBatch.id));
+      if (activeBatch?.batch_year) params.set('batch_year', activeBatch.batch_year);
+
+      const res = await fetch(`/api/registrations?${params.toString()}`);
       const data = await res.json();
       if (data.found) {
         const r = data.data;
         setExistingId(r.id);
         setIsUpdate(true);
+        setPrefilledFromPrevious(false);
         // Use registered_courses from junction table if available, fallback to selected_courses string
         let coursesArr: string[] = [];
         if (r.registered_courses && r.registered_courses.length > 0) {
@@ -124,11 +134,35 @@ export default function RegisterPage() {
           whatsapp_number: r.whatsapp_number,
           guardian_name: r.guardian_name,
           guardian_contact: r.guardian_contact,
+          ol_ict: r.ol_ict || '',
+          other_computer_course: r.other_computer_course || '',
+          other_course_details: r.other_course_details || '',
           selected_courses: coursesArr,
+        });
+      } else if (data.previousData) {
+        const p = data.previousData;
+        setExistingId(null);
+        setIsUpdate(false);
+        setPrefilledFromPrevious(true);
+        setForm({
+          nic: searchNic,
+          full_name: p.full_name || '',
+          name_with_initials: p.name_with_initials || '',
+          date_of_birth: p.date_of_birth ? p.date_of_birth.split('T')[0] : '',
+          gender: p.gender || '',
+          address: p.address || '',
+          whatsapp_number: p.whatsapp_number || '',
+          guardian_name: p.guardian_name || '',
+          guardian_contact: p.guardian_contact || '',
+          ol_ict: p.ol_ict || '',
+          other_computer_course: p.other_computer_course || '',
+          other_course_details: p.other_course_details || '',
+          selected_courses: [],
         });
       } else {
         setExistingId(null);
         setIsUpdate(false);
+        setPrefilledFromPrevious(false);
         setForm({ ...INITIAL, nic: searchNic });
       }
       setSearchDone(true);
@@ -137,11 +171,11 @@ export default function RegisterPage() {
     } finally {
       setSearching(false);
     }
-  }, [searchNic]);
+  }, [searchNic, activeBatch]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
-    if (name === 'full_name' || name === 'address' || name === 'guardian_name') {
+    if (name === 'full_name' || name === 'address' || name === 'guardian_name' || name === 'other_course_details') {
       setForm((prev) => ({ ...prev, [name]: toUpperEnglish(value) }));
     } else {
       setForm((prev) => ({ ...prev, [name]: value }));
@@ -162,6 +196,10 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.ol_ict || !form.other_computer_course) {
+      setError('Please answer both ICT / Computer course background questions.');
+      return;
+    }
     if (form.selected_courses.length === 0) {
       setError('Please select at least one course.');
       return;
@@ -207,6 +245,7 @@ export default function RegisterPage() {
     setSearchDone(false);
     setExistingId(null);
     setIsUpdate(false);
+    setPrefilledFromPrevious(false);
     setForm(INITIAL);
     setSuccess(false);
     setRefId(null);
@@ -313,7 +352,19 @@ export default function RegisterPage() {
             </svg>
             ITDLH ගොඩකවෙල
           </Link>
-          <span className="text-white/60 text-xs font-500">සිසු ලියාපදිංචි කිරීමේ ද්වාරය / Student Registration Portal</span>
+          <div className="flex items-center gap-4">
+            <span className="text-white/60 text-xs font-500 hidden sm:inline">සිසු ලියාපදිංචි කිරීමේ ද්වාරය / Student Registration Portal</span>
+            <Link
+              href="/register/application-form"
+              target="_blank"
+              className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-600 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z" />
+              </svg>
+              A5 Application Form
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -365,6 +416,12 @@ export default function RegisterPage() {
                 }}
                 placeholder="NIC Number (e.g. 920078596V or 200012345678)"
                 maxLength={12}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (/^\d{9}[VX]$/i.test(searchNic) || /^\d{12}$/.test(searchNic))) {
+                    e.preventDefault();
+                    handleSearch();
+                  }
+                }}
                 className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors font-mono tracking-wider"
               />
               <p className="text-xs text-muted-foreground mt-1">Old format: 9 digits + V/X &nbsp;|&nbsp; New format: 12 digits</p>
@@ -389,13 +446,20 @@ export default function RegisterPage() {
           </div>
 
           {searchDone && (
-            <div className={`mt-4 p-3 rounded-xl text-sm font-600 flex items-center gap-2 ${isUpdate ? 'bg-amber-50 border border-amber-200 text-amber-800' : 'bg-green-50 border border-green-200 text-green-800'}`}>
+            <div className={`mt-4 p-3 rounded-xl text-sm font-600 flex items-center gap-2 ${isUpdate ? 'bg-amber-50 border border-amber-200 text-amber-800' : prefilledFromPrevious ? 'bg-blue-50 border border-blue-200 text-blue-800' : 'bg-green-50 border border-green-200 text-green-800'}`}>
               {isUpdate ? (
                 <>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" />
                   </svg>
-                  ලියාපදිංචිය දැනටමත් පවතී — ඔබට යාවත්කාලීන කළ හැකිය / Already registered — you can update below.
+                  මෙම කණ්ඩායම සඳහා දැනටමත් ලියාපදිංචි වී ඇත — ඔබට පහතින් යාවත්කාලීන කළ හැකිය / Already registered for this batch — you can update below.
+                </>
+              ) : prefilledFromPrevious ? (
+                <>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="M22 4 12 14.01l-3-3" />
+                  </svg>
+                  පෙර කණ්ඩායමක තොරතුරු හමු විය — කරුණාකර තොරතුරු පරීක්ෂා කර නව පාඨමාලා තෝරන්න / Previous details pre-filled — please check and select courses for this batch.
                 </>
               ) : (
                 <>
@@ -592,10 +656,118 @@ export default function RegisterPage() {
               </div>
             </div>
 
+            {/* ICT / Computer Course Background */}
+            <div className="bg-card border border-border rounded-2xl p-6 space-y-5">
+              <div className="flex items-center gap-3 mb-1">
+                <span className="w-8 h-8 rounded-lg bg-primary text-primary-foreground text-sm font-800 flex items-center justify-center">4</span>
+                <div>
+                  <p className="font-700 text-foreground text-sm">තොරතුරු තාක්ෂණ අධ්‍යාපන පසුබිම</p>
+                  <p className="text-muted-foreground text-xs">ICT &amp; Computer Education Background</p>
+                </div>
+              </div>
+
+              {/* Question 10: G.C.E. O/L ICT */}
+              <div>
+                <label className="block text-sm font-700 text-foreground mb-2">
+                  <span className="text-primary">⑩</span> ඔබ අ.පො.ස. (සා.පෙළ) තොරතුරු හා සන්නිවේදන තාක්ෂණය (ICT) විෂය හදාරා තිබේද? <span className="text-red-500">*</span>
+                  <span className="block text-muted-foreground font-400 text-xs mt-0.5">Have you followed G.C.E. O/L ICT?</span>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {([
+                    { value: 'Yes', label: 'ඔව් / Yes' },
+                    { value: 'No', label: 'නැත / No' },
+                  ] as const).map((opt) => {
+                    const selectedOpt = form.ol_ict === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 cursor-pointer transition-all ${
+                          selectedOpt
+                            ? 'border-primary bg-primary/5 text-primary'
+                            : 'border-border bg-background hover:border-primary/40 text-foreground'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="ol_ict"
+                          value={opt.value}
+                          checked={selectedOpt}
+                          onChange={handleChange}
+                          required
+                          className="w-4 h-4 accent-primary cursor-pointer"
+                        />
+                        <span className="text-sm font-700">{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Question 11: Any other Computer Course */}
+              <div>
+                <label className="block text-sm font-700 text-foreground mb-2">
+                  <span className="text-primary">⑪</span> ඔබ වෙනත් පරිගණක පාඨමාලාවක් හදාරා තිබේද? <span className="text-red-500">*</span>
+                  <span className="block text-muted-foreground font-400 text-xs mt-0.5">Have you followed any other Computer course?</span>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {([
+                    { value: 'Yes', label: 'ඔව් / Yes' },
+                    { value: 'No', label: 'නැත / No' },
+                  ] as const).map((opt) => {
+                    const selectedOpt = form.other_computer_course === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 cursor-pointer transition-all ${
+                          selectedOpt
+                            ? 'border-primary bg-primary/5 text-primary'
+                            : 'border-border bg-background hover:border-primary/40 text-foreground'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="other_computer_course"
+                          value={opt.value}
+                          checked={selectedOpt}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setForm((prev) => ({
+                              ...prev,
+                              other_computer_course: val,
+                              other_course_details: val === 'No' ? '' : prev.other_course_details,
+                            }));
+                          }}
+                          required
+                          className="w-4 h-4 accent-primary cursor-pointer"
+                        />
+                        <span className="text-sm font-700">{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {form.other_computer_course === 'Yes' && (
+                  <div className="mt-3">
+                    <label className="block text-xs font-600 text-muted-foreground mb-1.5">
+                      හදාරා ඇති පාඨමාලාව සඳහන් කරන්න (විකල්ප) / If Yes, specify course name (optional)
+                    </label>
+                    <input
+                      type="text"
+                      name="other_course_details"
+                      value={form.other_course_details}
+                      onChange={handleChange}
+                      placeholder="E.G. MS OFFICE / CERTIFICATE IN ICT"
+                      className="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors uppercase"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Course Selection */}
             <div className="bg-card border border-border rounded-2xl p-6">
               <div className="flex items-center gap-3 mb-4">
-                <span className="w-8 h-8 rounded-lg bg-primary text-primary-foreground text-sm font-800 flex items-center justify-center">4</span>
+                <span className="w-8 h-8 rounded-lg bg-primary text-primary-foreground text-sm font-800 flex items-center justify-center">5</span>
                 <div>
                   <p className="font-700 text-foreground text-sm">ලියාපදිංචි වීමට අවශ්‍ය පාඨමාලා <span className="text-red-500">*</span></p>
                   <p className="text-muted-foreground text-xs">Tick the Registering Course(s)</p>
